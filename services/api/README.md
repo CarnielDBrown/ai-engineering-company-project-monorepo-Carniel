@@ -2,6 +2,14 @@
 
 FastAPI app includes PHI-free incident analysis endpoints, a persistent supplier directory, authenticated medical-supply inventory, and bearer-token authentication. HTTP caching behavior and tradeoffs are documented in [`../../CACHING_REPORT.md`](../../CACHING_REPORT.md). Users and linked profiles remain in TinyDB; inventory uses a separate SQLModel/PostgreSQL database and does not create a SQL user table. HTTP response contracts are audited in [`../../docs/serialization-audit.md`](../../docs/serialization-audit.md).
 
+## Policy knowledge assistant
+
+Authenticated coordinators can submit `{ "question": "..." }` to `POST /knowledge/query`; the response contains only `{ "answer": "..." }`. The endpoint calls the shared `data.pipelines.rag.query()` function and never exposes vector results or scores. The assistant indexes only the synthetic policy corpus in `docs/company-knowledge-base/` and must not be used with patient-identifying questions or data.
+
+Set distinct 4Geeks-provided model IDs and credentials in the ignored API `.env`: `RAG_EMBEDDING_MODEL`, `RAG_EMBEDDING_API_KEY`, optional `RAG_EMBEDDING_BASE_URL`, `RAG_GENERATION_MODEL`, `RAG_GENERATION_API_KEY`, and optional `RAG_GENERATION_BASE_URL`. Embedding and generation model IDs must differ. `RAG_MIN_SCORE` optionally overrides the retrieval cosine threshold; it defaults to `0.30` and must be between `-1` and `1`. Compose starts local Qdrant at `http://qdrant:6333`; after the API and Qdrant are running, index from the API container with `docker compose exec api uv run --project /app/services/api python -c 'from data.process.rag import setup; print(setup())'`. The collection name is `healthcore_knowledge`; setup replaces the development collection and currently creates 32 chunks. See [`../../docs/rag/rag-design.md`](../../docs/rag/rag-design.md) for chunking, score threshold, evaluation, and limitations.
+
+Run the mocked regression tests with `uv run --project services/api python -m pytest services/api/tests/test_knowledge.py tests/pipelines/test_rag.py`. After indexing against configured models, measure retrieval with `uv run --project services/api python -m data.eval.evaluate_rag`.
+
 ## Telemetry capture
 
 `POST /telemetry/events` accepts `{ "events": [...] }` batches of standard telemetry envelopes and returns `{ "received": N, "stored": M, "rejected": R }`. Events are validated individually against the Phase 1 schema; valid events are inserted in one PostgreSQL bulk operation while invalid events are counted and skipped. The `telemetry_events` table is append-only and stores event time, service, type, severity, optional numeric value, and JSONB tags. Tags contain the validated event properties plus `eventId`, `sessionId`, `userId`, `schemaVersion`, and `requestId`; the user ID must remain pseudonymous. Never send email, names, passwords, tokens, medical record identifiers, diagnoses, clinical notes, or raw request data.
@@ -9,6 +17,30 @@ FastAPI app includes PHI-free incident analysis endpoints, a persistent supplier
 Apply additive schema revisions only through the reviewed Alembic deployment process (`uv run alembic upgrade head`) after confirming the target database and its current schema. API startup does not create or migrate these tables. Do not apply migrations to a shared or production Supabase database without explicit approval and schema reconciliation.
 
 `GET /inventory/expiry-alerts` evaluates supply expiry dates against a 30-day window and emits `supply_expiry_flagged` events for stock at clinics. `POST /inventory/products/{supply_id}/direct-stock-edit` is a rejection-only traceability endpoint: it records `direct_stock_edit_rejected` and never changes stock. Supply records accept an optional ISO-8601 `expiry_date`.
+
+## Async reporting tasks
+
+Set `REDIS_URL=redis://localhost:6379/0` in the local environment. From the repository root, Redis, Celery worker, and Flower can be started with:
+
+```sh
+SECRET_KEY="local-development-only-value" docker compose up --build redis worker flower
+```
+
+The worker is independent of FastAPI. Stop it with `docker compose stop worker`; it can be restarted with `docker compose up -d worker`. Flower is available at `http://localhost:5555`. Do not expose Flower publicly without authentication and network controls.
+
+The existing reporting pipeline request is now asynchronous:
+
+- `POST /reporting/pipeline-runs?month_start=YYYY-MM-DD` returns `202 Accepted` with a `task_id`.
+- `GET /tasks/{task_id}` returns `pending`, `started`, `success`, or `failure` plus the result when available.
+- Queue messages contain only a normalized month identifier.
+- Tasks retry with exponential backoff and after three retries terminal failures are recorded in `task_dead_letters`.
+
+Apply `0007_task_dead_letters` through Alembic before using PostgreSQL DLQ persistence:
+
+```sh
+cd services/api
+uv run alembic upgrade head
+```
 
 ## Run
 
