@@ -35,4 +35,15 @@ The holdout shaded range uses the 90th percentile of absolute relative errors fr
 
 The official reference run produced MSE 7,792,816,532 USD², RMSE $88,277 (2.62% of mean monthly test revenue), MAE $70,936, WAPE 2.11%, revenue PSI 1.619, normalized Gini 0.934, and R² 0.9384. Baseline WAPE was 6.14%. For a provisional feasibility screen only, this experiment uses normalized RMSE <= 3% and model WAPE lower than the seasonal-naive baseline; both conditions pass this historical holdout. This cutoff is an explicit engineering assumption, **not Finance-approved** or a production acceptance criterion. Finance must confirm or replace it before any commitment. These results describe one historical holdout, not a guarantee of future performance. The input ends in December 2025; the future forecast is retrospective as of the current 2026 date. Do not use it for current decisions: acquire and validate current monthly data, then rerun rolling-origin backtests before considering operations. Regional visit-mix PSI remains unavailable from the consolidated-only data; acquire authorized monthly US/UK data before evaluating that criterion, otherwise mark it not applicable with stakeholder approval. Treat even aggregate financial data as sensitive; establish access, audit, retention and jurisdiction controls before operational use and assess applicable HIPAA and UK GDPR requirements rather than assuming aggregation alone removes obligations.
 
+## Revenue model evaluation
+
+Run the evaluation from the repository root after the official CSV is in place:
+
+```bash
+uv run --locked python -m scripts.evaluate_sales_forecast
+uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast_evaluation.py
+```
+
+The evaluator writes `evaluation_report.md`, `evaluation_metrics.json`, and `learning_curve.png` to `data/eval/`; `--input` and `--output` override these paths. Five expanding folds cover the 2016-2023 training period only. Each validation window is recursively forecast from its own training window, and the 2024-2025 holdout remains untouched. The report compares training and validation MAE and RMSE, summarizes fold variability and signed bias, and records a provisional diagnostic and corresponding next action. Different validation periods mean the learning curve mixes training-size and time-period effects. Its 3% diagnostic screen is a heuristic, not a Finance-approved threshold; the briefing does not specify which direction of forecast error is more costly.
+
 > _Spanish version: [README.es.md](./README.es.md)._
