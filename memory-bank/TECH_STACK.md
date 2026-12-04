@@ -35,3 +35,4 @@ Example:
 - 2026-12-03 | services/api | SQLModel/PostgreSQL JSONB telemetry storage | introduced | Append-only telemetry table uses a reviewed Alembic revision, indexed tags, and one bulk insert per accepted batch.
 - 2026-12-04 | sales forecasting | scikit-learn, pandas, matplotlib, statsmodels, uv | introduced | Reproducible monthly revenue forecasting experiment and time-series diagnostics.
 - 2026-12-04 | data/pipelines/rag.py and services/api | Qdrant Client and OpenAI-compatible SDK | introduced | HealthCore policy RAG uses separate configured embedding and generation models, local Qdrant, and authenticated FastAPI access.
+- 2026-12-04 | services/api/agent_tools.py | Pydantic typed tool contracts and SQLModel repository access | introduced | Read-only incident and inventory tools use a 3-second timeout, structured fallback results, and no write operations.
