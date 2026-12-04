@@ -67,6 +67,30 @@ services:
     networks:
       - healthcore
 
+  mcp:
+    image: healthcore-api
+    command: ["uv", "run", "--project", "/app/services/api", "python", "/app/mcps/healthcore-company-tools/server.py"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - ./services/api:/app/services/api
+      - ./mcps/healthcore-company-tools:/app/mcps/healthcore-company-tools:ro
+    environment:
+      PYTHONPATH: /app:/app/services/api:/app/mcps/healthcore-company-tools
+      MCP_PORT: "8001"
+      MCP_OIDC_ISSUER: ${MCP_OIDC_ISSUER:-}
+      MCP_OIDC_AUTHORIZATION_ENDPOINT: ${MCP_OIDC_AUTHORIZATION_ENDPOINT:-}
+      MCP_OIDC_TOKEN_ENDPOINT: ${MCP_OIDC_TOKEN_ENDPOINT:-}
+      MCP_OIDC_JWKS_URI: ${MCP_OIDC_JWKS_URI:-}
+      MCP_RESOURCE_AUDIENCE: ${MCP_RESOURCE_AUDIENCE:-http://localhost:8001/mcp}
+      MCP_RESOURCE_URL: ${MCP_RESOURCE_URL:-http://localhost:8001/mcp}
+      DATABASE_URL: ${DATABASE_URL:-}
+    depends_on:
+      api:
+        condition: service_started
+    networks:
+      - healthcore
+
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]

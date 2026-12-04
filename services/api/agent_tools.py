@@ -37,7 +37,8 @@ class TicketLookupOutput(BaseModel):
 class InventoryLookupInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_id: int | None = Field(default=None, gt=0)
-    product_query: str | None = Field(default=None, min_length=1, max_length=100)
+    product_query: str | None = Field(
+        default=None, min_length=1, max_length=100)
 
 
 class InventoryLookupOutput(BaseModel):
@@ -101,10 +102,12 @@ def _lookup_inventory_now(payload: InventoryLookupInput) -> InventoryLookupOutpu
             return InventoryLookupOutput(found=False, product_id=payload.product_id, error="Product not found")
 
         deliveries = session.exec(
-            select(func.sum(SupplyDelivery.quantity)).where(SupplyDelivery.supply_id == supply.id)
+            select(func.sum(SupplyDelivery.quantity)).where(
+                SupplyDelivery.supply_id == supply.id)
         ).one()
         consumptions = session.exec(
-            select(func.sum(SupplyConsumption.quantity)).where(SupplyConsumption.supply_id == supply.id)
+            select(func.sum(SupplyConsumption.quantity)).where(
+                SupplyConsumption.supply_id == supply.id)
         ).one()
         stock = int(deliveries or 0) - int(consumptions or 0)
         return InventoryLookupOutput(
@@ -120,7 +123,8 @@ def _lookup_inventory_now(payload: InventoryLookupInput) -> InventoryLookupOutpu
 
 def lookup_inventory(product_id: int | None = None, product_query: str | None = None) -> InventoryLookupOutput:
     """Read live product stock by ID or name/SKU; this function has no write operations."""
-    payload = InventoryLookupInput(product_id=product_id, product_query=product_query)
+    payload = InventoryLookupInput(
+        product_id=product_id, product_query=product_query)
     if payload.product_id is None and not payload.product_query:
         return InventoryLookupOutput(found=False, error="Missing product lookup")
     try:
