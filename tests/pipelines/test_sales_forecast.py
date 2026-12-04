@@ -38,7 +38,8 @@ def test_lag_and_rolling_features_only_use_prior_months():
 
     altered = series.copy()
     altered.iloc[12:] = 99999
-    pd.testing.assert_series_equal(features(series).iloc[12], features(altered).iloc[12])
+    pd.testing.assert_series_equal(
+        features(series).iloc[12], features(altered).iloc[12])
 
 
 def test_forecast_does_not_use_holdout_revenue():
@@ -58,7 +59,8 @@ def test_reported_r2_uses_holdout_actuals_and_predictions(monkeypatch, tmp_path)
         forecast_calls.append((series.index.copy(), index.copy()))
         return pd.Series(sales_forecast.month_number(index).ravel() + 2, index=index)
 
-    monkeypatch.setattr(sales_forecast, "load_sales", lambda path: sample_frame())
+    monkeypatch.setattr(sales_forecast, "load_sales",
+                        lambda path: sample_frame())
     monkeypatch.setattr(sales_forecast, "forecast", fake_forecast)
 
     sales_forecast.run(tmp_path / "unused.csv", tmp_path, future_months=3)
