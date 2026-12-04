@@ -12,13 +12,15 @@ This agent wraps the existing HealthCore RAG pipeline in an explicit LangGraph s
 
 ## Graph
 
-The graph uses a minimal `AgentState` containing `question`, `context`, `answer`, `error`, and `trace` only. It does not store full conversation history.
+The graph uses a minimal `AgentState` containing `question`, `route`, `context`, `tool_result`, `answer`, `error`, and `trace` only. It does not store full conversation history.
 
 ```text
-START -> receive -> retrieve -> generate -> END
-                  |             |
-                  |             -> no_context -> END
-                  -> error -> END
+START -> receive -> route_intent
+                         |-> rag -> retrieve -> generate -> END
+                         |-> ticket -> lookup_ticket -> synthesize/fallback -> END
+                         |-> inventory -> lookup_inventory -> synthesize/fallback -> END
+                         |-> both_ticket/both_inventory -> retrieve -> tool -> synthesize/fallback -> END
+                         -> error -> END
 ```
 
 The compiled graph is created at module load and uses `MemorySaver` checkpointing keyed by `run_id`.
@@ -31,6 +33,14 @@ The compiled graph is created at module load and uses `MemorySaver` checkpointin
 
 Both routes require the existing bearer-token authentication dependency.
 
+## External tools
+
+- `lookup_ticket(ticket_id)` reads the real managed-incidents repository and returns only operational fields: ID, status, category, source, branch, critical flag, and timestamps. Incident title, description, corrective action, and audit actor/user fields are excluded.
+- `lookup_inventory(product_id, product_query)` reads real inventory and stock tables and returns product identity, category, country, and derived stock only.
+- Both tools are read-only and run with a 3-second numeric timeout. Missing records, service errors, and timeouts return typed fallback results and route to `tool_failure`, never fabricated status or stock.
+
+The incident and inventory tools use the existing in-process service/repository layer rather than a parallel fake dataset. Authentication is handled at the `/agent/query` and incident/inventory service boundaries; the tool functions themselves perform no writes.
+
 ## Safety
 
 The agent uses only policy and procedure documents already approved for the RAG knowledge base. It must not receive or log patient-identifying details or PHI. Existing RAG prompt constraints remain authoritative.
@@ -38,6 +48,6 @@ The agent uses only policy and procedure documents already approved for the RAG 
 ## Validation
 
 ```bash
-uv run --project services/api python -m pytest tests/pipelines/test_agent.py services/api/tests/test_agent_endpoint.py
+uv run --project services/api python -m pytest tests/pipelines/test_agent.py tests/pipelines/test_agent_tools.py services/api/tests/test_agent_endpoint.py
 uv run --project services/api python -m pytest tests/pipelines/test_rag.py
 ```
