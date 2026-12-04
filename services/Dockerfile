@@ -11,7 +11,9 @@ COPY services/celery_app.py services/queue_tasks.py /app/services/
 COPY services/api/ ./
 COPY services/reporting/ /app/services/reporting/
 COPY data/pipelines/ /app/data/pipelines/
+COPY data/process/ /app/data/process/
 COPY data/eval/ /app/data/eval/
+COPY docs/company-knowledge-base/ /app/docs/company-knowledge-base/
 COPY packages/incidents-analysis/ /app/packages/incidents-analysis/
 
 ENV PYTHONUNBUFFERED=1

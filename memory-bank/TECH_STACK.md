@@ -34,3 +34,4 @@ Example:
 - 2026-12-02 | docker-compose.yml | Docker named network and volumes | introduced | Local UI/API orchestration uses healthcore-network and persists only container dependency environments.
 - 2026-12-03 | services/api | SQLModel/PostgreSQL JSONB telemetry storage | introduced | Append-only telemetry table uses a reviewed Alembic revision, indexed tags, and one bulk insert per accepted batch.
 - 2026-12-04 | sales forecasting | scikit-learn, pandas, matplotlib, statsmodels, uv | introduced | Reproducible monthly revenue forecasting experiment and time-series diagnostics.
+- 2026-12-04 | data/pipelines/rag.py and services/api | Qdrant Client and OpenAI-compatible SDK | introduced | HealthCore policy RAG uses separate configured embedding and generation models, local Qdrant, and authenticated FastAPI access.

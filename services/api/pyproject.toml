@@ -20,6 +20,8 @@ dependencies = [
     "prefect>=3,<4",
     "celery[redis]>=5.4,<6",
     "flower>=2,<3",
+    "qdrant-client>=1.13,<1.14",
+    "openai>=1.59,<3",
 ]
 
 [project.optional-dependencies]

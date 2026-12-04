@@ -46,6 +46,10 @@ export function Sidebar() {
             <span className="nav-icon" aria-hidden="true">▥</span>
             Supply reporting
           </Link>
+          <Link href="/knowledge" className="incident-nav-link">
+            <span className="nav-icon" aria-hidden="true">⌕</span>
+            Policy assistant
+          </Link>
         </nav>
       </div>
       {workspaceNav.map((section) => (

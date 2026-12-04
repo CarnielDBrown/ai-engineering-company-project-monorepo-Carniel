@@ -34,7 +34,9 @@ services:
       - ./services/api:/app/services/api
       - ./services/reporting:/app/services/reporting:ro
       - ./data/pipelines:/app/data/pipelines:ro
+      - ./data/process:/app/data/process:ro
       - ./data/eval:/app/data/eval
+      - ./docs/company-knowledge-base:/app/docs/company-knowledge-base:ro
       - ./packages/incidents-analysis:/app/packages/incidents-analysis:ro
       - api-virtualenv:/app/services/api/.venv
       - tinydb-data:/app/services/api/data
@@ -47,9 +49,21 @@ services:
       BACKOFFICE_URL: ${BACKOFFICE_URL:-http://localhost:3001}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      RAG_QDRANT_URL: ${RAG_QDRANT_URL:-http://qdrant:6333}
     depends_on:
       redis:
         condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - healthcore
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
     networks:
       - healthcore
 
@@ -128,3 +142,4 @@ volumes:
   api-virtualenv:
   tinydb-data:
   redis-data:
+  qdrant-data:
