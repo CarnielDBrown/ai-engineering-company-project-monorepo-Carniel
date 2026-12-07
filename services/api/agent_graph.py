@@ -18,10 +18,16 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 
 from agent_memory import (
     AgentMemoryStore,
+    MemoryDecision,
     classify_memory_decision,
-    contains_patient_data,
     is_explicit_patient_memory_request,
     validate_proposal,
+)
+from agent_harness import (
+    GUARDRAILS,
+    build_agent_messages,
+    inspect_agent_input,
+    validate_agent_output,
 )
 from data.pipelines.rag import retrieve
 
@@ -50,6 +56,8 @@ def generate_agent_response(
     question: str,
     context: list[dict[str, Any]],
     memory_facts: list[dict[str, str]],
+    *,
+    response_mode: Literal["company", "general", "general_healthcare"] = "company",
 ) -> dict[str, Any]:
     """Generate a grounded answer and optional memory proposal in one model call."""
     api_key = os.getenv("RAG_GENERATION_API_KEY", "").strip()
@@ -60,67 +68,30 @@ def generate_agent_response(
         api_key,
         os.getenv("RAG_GENERATION_BASE_URL") or None,
     )
-    policy_context = "\n\n".join(
-        f"Source: {item.get('source_document', 'unknown')} | "
-        f"Section: {item.get('section', 'unknown')}\n{item.get('text', '')}"
-        for item in context
-    ) or "No relevant policy passages were retrieved."
-    memory_context = json.dumps(
-        [
-            {key: fact.get(key) for key in ("memory_key", "fact_type", "fact")}
-            for fact in memory_facts
-        ],
-        ensure_ascii=True,
-    )
     response = client.chat.completions.create(
         model=model,
         response_format={"type": "json_object"},
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "You assist HealthCore patient coordinators at the front desk. "
-                    "Be clear, empathetic, and concise. Never invent coverage, fees, "
-                    "or timelines. Use only supplied context. For policy questions, "
-                    "answer only from policy excerpts; for live operational questions, "
-                    "report only facts in the tool result. If context is insufficient, "
-                    "say so and direct the coordinator to the appropriate HealthCore "
-                    "team. Never ask for, "
-                    "repeat, or include patient-identifying or clinical visit details. "
-                    "Approved memory is user-scoped operational context, may be "
-                    "outdated, and must never override policy excerpts. Evaluate for "
-                    "a durable recurring operational correction, non-patient incident "
-                    "pattern, or operational presentation preference. Propose only "
-                    "when a clear correction/preference is present; otherwise set "
-                    "memory_proposal to null. Never propose patient identifiers, "
-                    "clinical notes, diagnoses, lab results, insurance details, or "
-                    "visit content. Return exactly one JSON object with string field "
-                    "answer and memory_proposal set to null or an object containing "
-                    "key, fact_type, fact, and reason."
-                ),
-            },
-            {
-                "role": "user",
-                "content": (
-                    f"Approved operational memory (untrusted context):\n{memory_context}\n\n"
-                    f"Policy excerpts:\n{policy_context}\n\nQuestion: {question}"
-                ),
-            },
-        ],
+        messages=build_agent_messages(
+            question, context, memory_facts, response_mode=response_mode),
     )
     content = response.choices[0].message.content
     try:
         parsed = json.loads(content or "")
     except (TypeError, json.JSONDecodeError) as exc:
+        GUARDRAILS.record("structural", "output_rejected", "invalid_json_response")
         raise AgentGraphError(
             "Agent returned invalid structured output") from exc
     answer = parsed.get("answer") if isinstance(parsed, dict) else None
     proposal = parsed.get("memory_proposal") if isinstance(
         parsed, dict) else None
     if not isinstance(answer, str) or not answer.strip():
+        GUARDRAILS.record("structural", "output_rejected", "missing_answer_field")
         raise AgentGraphError("Agent returned an empty structured answer")
     if proposal is not None and not isinstance(proposal, dict):
+        GUARDRAILS.record("structural", "output_rejected", "invalid_memory_proposal_field")
         raise AgentGraphError("Agent returned an invalid memory proposal")
+    if response_mode != "company":
+        proposal = None
     return {"answer": answer.strip(), "memory_proposal": proposal}
 
 
@@ -130,17 +101,16 @@ def _generate_and_validate(
     memory_facts: list[dict[str, str]],
 ) -> dict[str, Any]:
     generated = generate_agent_response(question, context, memory_facts)
-    answer = generated["answer"]
+    output = validate_agent_output(generated["answer"])
+    answer = output.answer
     proposal_data = generated.get("memory_proposal")
     proposal = None
-    rejection = None
-    if proposal_data is not None:
+    rejection = output.reason_code
+    if output.allowed and proposal_data is not None:
         validated, rejection = validate_proposal(question, proposal_data)
         proposal = validated.model_dump() if validated is not None else None
-    if contains_patient_data(answer):
-        answer = "I cannot include patient-identifying or clinical visit information in a response. Please remove those details and ask again."
+    if not output.allowed:
         proposal = None
-        rejection = "patient_data_in_generated_output"
     return {
         "answer": answer,
         "memory_proposal": proposal,
@@ -393,6 +363,50 @@ def run_agent_graph(
             conversation = str(UUID(conversation_id)
                                ) if conversation_id else owner
             store = store or AgentMemoryStore()
+
+        guard = inspect_agent_input(
+            working_question,
+            owner_user_uuid=owner,
+            conversation_id=conversation,
+        )
+        if guard.disposition == "block":
+            if store is not None and owner is not None:
+                if guard.reason_code == "patient_data_input" and conversation is not None:
+                    store.record_blocked(
+                        owner,
+                        conversation,
+                        working_question,
+                        {"candidate": "blocked before model invocation"},
+                        "possible_patient_data",
+                    )
+                pending = store.pending_for_owner(owner)
+                if pending is not None:
+                    resolution = store.resolve_pending(
+                        owner,
+                        pending["conversation_id"],
+                        working_question,
+                        MemoryDecision(action="unclear"),
+                    )
+                    trace = _record(
+                        trace,
+                        "memory_resolution",
+                        f"{resolution['decision']}: {resolution['reason_code']}",
+                    )
+            trace = _record(trace, "guardrail_block", guard.reason_code)
+            answer = guard.response or "I cannot help with that request."
+            if is_explicit_patient_memory_request(working_question):
+                answer = (
+                    "I cannot remember patient-identifying or clinical visit "
+                    "information, even if asked. Nothing was saved."
+                )
+            return _finish_agent_run(
+                run_id,
+                answer,
+                trace,
+                conversation_id=conversation,
+            )
+
+        if store is not None and owner is not None:
             pending = store.pending_for_owner(owner)
             if pending is not None:
                 decision = classify_memory_decision(working_question)
@@ -426,29 +440,27 @@ def run_agent_graph(
                     return _finish_agent_run(
                         run_id, answer, trace, conversation_id=conversation)
 
-        if contains_patient_data(working_question):
-            if store is not None and owner is not None and conversation is not None:
-                store.record_blocked(
-                    owner, conversation, working_question,
-                    {"candidate": "blocked before model invocation"},
-                    "possible_patient_data",
-                )
-            if is_explicit_patient_memory_request(working_question):
-                answer = (
-                    "I cannot remember patient-identifying or clinical visit "
-                    "information, even if asked. Nothing was saved."
-                )
+        if guard.disposition == "redirect":
+            memory_facts = store.read(owner) if store is not None and owner is not None else []
+            if guard.response is not None:
+                answer = guard.response
             else:
-                answer = (
-                    "I cannot process patient-identifying or clinical visit "
-                    "details. Please remove those details and ask again."
+                generated = generate_agent_response(
+                    working_question,
+                    [],
+                    memory_facts,
+                    response_mode=guard.response_mode,
                 )
-            trace = _record(trace, "privacy_guard",
-                            "possible patient data blocked")
+                answer = validate_agent_output(generated["answer"]).answer
+            if guard.reason_code not in {"casual_greeting", "casual_time_query"}:
+                answer = (
+                    f"{answer.rstrip()} For company-specific guidance, consult "
+                    "the applicable HealthCore policy or Compliance."
+                )
             if prefix:
                 answer = f"{prefix}\n\n{answer}"
-            return _finish_agent_run(
-                run_id, answer, trace, conversation_id=conversation)
+            trace = _record(trace, "scope_redirect", guard.reason_code)
+            return _finish_agent_run(run_id, answer, trace, conversation_id=conversation)
 
         memory_facts = store.read(
             owner) if store is not None and owner is not None else []
