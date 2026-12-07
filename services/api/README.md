@@ -42,6 +42,20 @@ cd services/api
 uv run alembic upgrade head
 ```
 
+## RFP intake tickets
+
+Authenticated `POST /rfp-intake/tickets` accepts one PDF, stores it under `data/raw/rfp-intake/` with an opaque UUID filename, creates an `analyzing` PostgreSQL ticket, and queues only its `ticket_id` in Celery. Poll `GET /rfp-intake/tickets` or `GET /rfp-intake/tickets/{ticket_id}`. Ticket reads are scoped to the authenticated owner and never return the source path or document text. The graph persists metadata, readability metrics, each department's key aspects, and the Part 2 handoff in PostgreSQL through Alembic revision `0008_rfp_intake`.
+
+An owner can retry a `processing_failed` ticket with `POST /rfp-intake/tickets/{ticket_id}/retry`. The API atomically returns the ticket to `analyzing` and queues its ID; failed queue submissions leave it eligible for another retry. PHI-blocked and non-RFP tickets cannot be retried through this endpoint. For Part 1 compatibility, processing failures retain the `discarded` database status and `processing_failed` reason; the backoffice displays them as `Processing failed`, not as classifier rejections.
+
+The dedicated `data/pipelines/rfp_intake/` LangGraph converts PDF to Markdown before screening for patient information, then classifies, extracts metadata, routes line-numbered extracts to Revenue Cycle, Clinical Operations, and mandatory Compliance workers, and synthesizes a Sales handoff. The Markdown is transient; model calls use the existing `RAG_GENERATION_*` configuration. A PHI signal stops processing, stores only a reason/flag, and requires Compliance review. `GET /rfp-intake/review-flags` allows administrators to page through flagged ticket IDs and timestamps without source documents, uploader details, or PHI. Access decisions are logged with a keyed actor HMAC, not the actor ID or document content. Raw source PDFs remain in the private local intake directory for the ticket lifetime; storage lifecycle, production object storage, jurisdiction controls, audit-log retention, and review resolution are **Not specified** and require approval before production use.
+
+`RFP_MAX_UPLOAD_BYTES` configures the upload cap; the implementation default is 25 MiB because a HealthCore-approved limit is **Not specified**. Local files are created with mode `0600` in a `0700` intake directory. Do not apply migration `0008_rfp_intake` to a shared or production Supabase database without explicit approval and schema reconciliation.
+
+In Compose, `rfp-intake-data` is a shared named volume mounted at `/app/data/raw/rfp-intake` in the API and worker. The worker must be running to process accepted tickets; deleting the volume removes their source PDFs.
+
+See the [RFP intake pipeline documentation](../../data/pipelines/rfp_intake/README.md) for graph stages, privacy boundaries, and outstanding production controls.
+
 ## Run
 
 From this directory:
@@ -58,6 +72,8 @@ uv run uvicorn main:app --reload
 Authentication requires `SECRET_KEY` and accepts `ACCESS_TOKEN_EXPIRE_MINUTES` (default: 30). Generate a strong signing key for local use, for example with `openssl rand -hex 32`; never use a sample/test value in a deployed environment. The API intentionally has no built-in signing-key fallback.
 
 TinyDB stores local accounts and profiles at `services/api/data/suppliers.json` by default. To preserve local accounts outside the checkout, set `TINYDB_PATH` to a private, persistent file path before starting the API (for example, `$HOME/.local/share/healthcore/healthcore.json`). Treat this file as sensitive and do not commit or share it. The setting affects TinyDB only; it does not change `DATABASE_URL` or migrate database contents.
+
+Compose stores accounts in the `tinydb-data` named volume; do not remove that volume if the accounts must be retained. Local and test APIs may use different TinyDB files, so confirm the backoffice `API_SERVER_URL` points to the intended API. Passwords are stored as bcrypt hashes, not plaintext. Browser sign-in tokens expire according to `ACCESS_TOKEN_EXPIRE_MINUTES` (30 by default); an expired session requires signing in again, not registering another account.
 
 Public registration is `POST /users` with `email`, `password`, `name`, and optional `phone`/`address`. New accounts receive the `user` role; registration cannot set role or account status. Log in with `POST /auth/login`, then send `Authorization: Bearer <access_token>` to protected endpoints. User listing and role/account-status changes require an admin; users may access their own user record, credentials, and `/profiles/me`, while cross-user access is forbidden unless the caller is an admin.
 

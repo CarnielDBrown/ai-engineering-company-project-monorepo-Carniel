@@ -32,12 +32,14 @@ services:
       - "8000:8000"
     volumes:
       - ./services/api:/app/services/api
+      - ./services/queue_tasks.py:/app/services/queue_tasks.py:ro
       - ./services/reporting:/app/services/reporting:ro
       - ./data/pipelines:/app/data/pipelines:ro
       - ./data/process:/app/data/process:ro
       - ./data/eval:/app/data/eval
       - ./docs/company-knowledge-base:/app/docs/company-knowledge-base:ro
       - ./packages/incidents-analysis:/app/packages/incidents-analysis:ro
+      - rfp-intake-data:/app/data/raw/rfp-intake
       - api-virtualenv:/app/services/api/.venv
       - tinydb-data:/app/services/api/data
     environment:
@@ -147,10 +149,12 @@ services:
       ]
     volumes:
       - ./services/api:/app/services/api
+      - ./services/queue_tasks.py:/app/services/queue_tasks.py:ro
       - ./services/reporting:/app/services/reporting:ro
       - ./data/pipelines:/app/data/pipelines:ro
       - ./data/eval:/app/data/eval
       - ./packages/incidents-analysis:/app/packages/incidents-analysis:ro
+      - rfp-intake-data:/app/data/raw/rfp-intake
       - api-virtualenv:/app/services/api/.venv
     environment:
       PYTHONPATH: /app:/app/services/api
@@ -208,5 +212,6 @@ volumes:
   backoffice-node-modules:
   api-virtualenv:
   tinydb-data:
+  rfp-intake-data:
   redis-data:
   qdrant-data:

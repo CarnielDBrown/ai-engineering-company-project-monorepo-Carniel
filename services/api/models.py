@@ -1,11 +1,20 @@
 """Pydantic supplier models and SQLModel persistence tables."""
 
 from datetime import date, datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Column, Index, JSON, Numeric, Text, text
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Index,
+    JSON,
+    Numeric,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SQLField
 from sqlmodel import Relationship, SQLModel
@@ -202,6 +211,124 @@ class TelemetryRecord(SQLModel, table=True):
             server_default=text("'{}'"),
         ),
     )
+
+
+class RfpTicket(SQLModel, table=True):
+    """PHI-minimized intake lifecycle; the source PDF stays outside the DB."""
+
+    __tablename__ = "rfp_tickets"
+    __table_args__ = (
+        Index("ix_rfp_tickets_status_created", "status", "created_at"),
+        UniqueConstraint("rfp_id", name="uq_rfp_tickets_rfp_id"),
+        CheckConstraint(
+            "status IN ('analyzing', 'discarded', 'intake_complete')",
+            name="ck_rfp_tickets_status",
+        ),
+        CheckConstraint(
+            "reason_code IS NULL OR reason_code IN "
+            "('not_rfp', 'phi_detected', 'processing_failed')",
+            name="ck_rfp_tickets_reason_code",
+        ),
+    )
+
+    ticket_id: UUID = SQLField(default_factory=uuid4, primary_key=True)
+    rfp_id: UUID = SQLField(default_factory=uuid4)
+    status: str = SQLField(
+        default="analyzing", sa_column=Column(Text, nullable=False))
+    raw_pdf_path: str = SQLField(
+        sa_column=Column(Text, nullable=False))
+    created_by_uuid: UUID = SQLField(index=True)
+    reason_code: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    phi_detected: bool = False
+    compliance_review_required: bool = False
+    handoff_summary: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    handoff_payload: dict[str, Any] | None = SQLField(
+        default=None,
+        sa_column=Column(
+            JSON().with_variant(JSONB, "postgresql"), nullable=True))
+    created_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc))
+
+
+class RfpMetadata(SQLModel, table=True):
+    """Institutional RFP metadata; no patient-level fields are modeled."""
+
+    __tablename__ = "rfp_metadata"
+    __table_args__ = (
+        UniqueConstraint("ticket_id", name="uq_rfp_metadata_ticket_id"),
+        CheckConstraint(
+            "client_country IS NULL OR client_country IN ('US', 'UK')",
+            name="ck_rfp_metadata_client_country",
+        ),
+        CheckConstraint(
+            "currency IS NULL OR currency IN ('USD', 'GBP')",
+            name="ck_rfp_metadata_currency",
+        ),
+        CheckConstraint(
+            "covered_population IS NULL OR covered_population >= 0",
+            name="ck_rfp_metadata_covered_population",
+        ),
+    )
+
+    rfp_id: UUID = SQLField(primary_key=True)
+    ticket_id: UUID = SQLField(foreign_key="rfp_tickets.ticket_id")
+    client_name: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    client_country: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    program_type: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    covered_population: int | None = None
+    deadline: date | None = None
+    deadline_text: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    budget_range: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    currency: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    departments_needed: list[str] = SQLField(
+        default_factory=list,
+        sa_column=Column(
+            JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    readability_metrics: dict[str, float | int | None] = SQLField(
+        default_factory=dict,
+        sa_column=Column(
+            JSON().with_variant(JSONB, "postgresql"), nullable=False))
+
+
+class RfpDepartmentSection(SQLModel, table=True):
+    """Sales-facing department handoff produced by the intake workers."""
+
+    __tablename__ = "rfp_department_sections"
+    __table_args__ = (
+        UniqueConstraint(
+            "ticket_id", "department_id",
+            name="uq_rfp_department_sections_ticket_department",
+        ),
+        CheckConstraint(
+            "department_id IN ('revenue', 'clinical', 'compliance')",
+            name="ck_rfp_department_sections_department",
+        ),
+    )
+
+    id: UUID = SQLField(default_factory=uuid4, primary_key=True)
+    ticket_id: UUID = SQLField(foreign_key="rfp_tickets.ticket_id", index=True)
+    department_id: str = SQLField(
+        sa_column=Column(Text, nullable=False))
+    owner_name: str = SQLField(
+        sa_column=Column(Text, nullable=False))
+    key_aspects: list[str] = SQLField(
+        default_factory=list,
+        sa_column=Column(
+            JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    open_questions: list[str] = SQLField(
+        default_factory=list,
+        sa_column=Column(
+            JSON().with_variant(JSONB, "postgresql"), nullable=False))
 
 
 def utc_now() -> datetime:

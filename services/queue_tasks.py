@@ -95,3 +95,11 @@ def run_reporting_pipeline(self: RetryingTask, month_start: str) -> dict[str, An
             raise self.retry(exc=exc, countdown=min(2 ** (attempt - 1), 60))
         except MaxRetriesExceededError:
             raise exc
+
+
+@app.task(name="healthcore.run_rfp_intake", acks_late=True)
+def run_rfp_intake(ticket_id: str) -> dict[str, str]:
+    """Process an RFP ticket using only its opaque database identifier."""
+    from rfp_intake_service import process_rfp_ticket
+
+    return process_rfp_ticket(ticket_id)

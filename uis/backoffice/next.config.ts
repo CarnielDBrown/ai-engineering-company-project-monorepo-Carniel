@@ -52,6 +52,10 @@ const nextConfig: NextConfig = {
         destination: `${apiServerUrl}/knowledge/:path*`,
       },
       {
+        source: "/api/rfp-intake/:path*",
+        destination: `${apiServerUrl}/rfp-intake/:path*`,
+      },
+      {
         source: "/api/:path*",
         destination: `${apiServerUrl}/api/:path*`,
       },

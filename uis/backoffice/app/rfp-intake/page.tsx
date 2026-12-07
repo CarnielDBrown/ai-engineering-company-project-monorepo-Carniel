@@ -1,0 +1,267 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { Sidebar } from "@/components/sidebar";
+import { ApiRequestError } from "@/lib/auth";
+import {
+  getRfpTickets,
+  retryRfpTicket,
+  RfpTicket,
+  uploadRfpPdf,
+} from "@/lib/rfp-intake";
+import "../operations.css";
+import "./rfp-intake.css";
+
+const POLL_INTERVAL_MS = 4000;
+
+function safeError(cause: unknown): string {
+  return cause instanceof ApiRequestError
+    ? cause.message
+    : "Unable to complete RFP intake. Check your connection and try again.";
+}
+
+function statusLabel(ticket: RfpTicket): string {
+  if (ticket.reason_code === "processing_failed") return "Processing failed";
+  if (ticket.status === "intake_complete") return "Intake complete";
+  return ticket.status === "analyzing" ? "Analyzing" : "Discarded";
+}
+
+function reasonMessage(ticket: RfpTicket): string | null {
+  if (ticket.reason_code === "phi_detected") {
+    return "Potential patient information detected. Processing stopped and Compliance review was flagged; source text is not displayed.";
+  }
+  if (ticket.reason_code === "not_rfp") {
+    return "This document was not classified as an institutional RFP.";
+  }
+  if (ticket.reason_code === "processing_failed") {
+    return "Processing could not be completed. This is not a classification of the request.";
+  }
+  return null;
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Date unavailable"
+    : new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
+export default function RfpIntakePage() {
+  const [tickets, setTickets] = useState<RfpTicket[]>([]);
+  const [selectedTicketId, setSelectedTicketId] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [refreshSequence, setRefreshSequence] = useState(0);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+
+    async function refreshTickets() {
+      try {
+        const nextTickets = await getRfpTickets();
+        if (!active) return;
+        setTickets(nextTickets);
+        setSelectedTicketId((current) =>
+          current && nextTickets.some((ticket) => ticket.ticket_id === current)
+            ? current
+            : current || nextTickets[0]?.ticket_id || "",
+        );
+        setError("");
+        if (nextTickets.some((ticket) => ticket.status === "analyzing")) {
+          timer = window.setTimeout(() => void refreshTickets(), POLL_INTERVAL_MS);
+        }
+      } catch (cause) {
+        if (active) setError(safeError(cause));
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void refreshTickets();
+    return () => {
+      active = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [refreshSequence]);
+
+  const selectedTicket = tickets.find((ticket) => ticket.ticket_id === selectedTicketId) ?? null;
+
+  async function submitUpload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    if (!selectedFile) {
+      setError("Select a PDF document to continue.");
+      return;
+    }
+    if (!selectedFile.name.toLowerCase().endsWith(".pdf") || selectedFile.type !== "application/pdf") {
+      setError("Upload a PDF document.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const accepted = await uploadRfpPdf(selectedFile);
+      setSelectedTicketId(accepted.ticket_id);
+      setSelectedFile(null);
+      if (fileInput.current) fileInput.current.value = "";
+      setSuccess("RFP received. Intake is analyzing the document.");
+      setRefreshSequence((current) => current + 1);
+    } catch (cause) {
+      setError(safeError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function refreshNow() {
+    setLoading(tickets.length === 0);
+    setRefreshSequence((current) => current + 1);
+  }
+
+  async function retryTicket(ticketId: string) {
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await retryRfpTicket(ticketId);
+      setSuccess("RFP intake restarted.");
+      setRefreshSequence((current) => current + 1);
+    } catch (cause) {
+      setError(safeError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar />
+      <main className="main-content rfp-page">
+        <header className="topbar">
+          <div className="breadcrumb"><Link href="/">HealthCore Digital</Link><span aria-hidden="true">/</span><strong>RFP intake</strong></div>
+          <div className="topbar-actions"><span className="status-dot"><i />Ticket processing</span></div>
+        </header>
+
+        <section className="welcome-section rfp-welcome">
+          <div>
+            <p className="eyebrow">Revenue Cycle · Proposal workflow</p>
+            <h1>RFP intake.</h1>
+            <p className="welcome-copy">Review the intake status and department handoff for each institutional request.</p>
+          </div>
+        </section>
+
+        <section className="panel rfp-upload-panel" aria-labelledby="rfp-upload-title">
+          <div className="panel-heading">
+            <div><p className="eyebrow">New ticket</p><h2 id="rfp-upload-title">Upload an RFP</h2></div>
+          </div>
+          <form className="rfp-upload-form" onSubmit={submitUpload}>
+            <input
+              ref={fileInput}
+              className="rfp-file-input"
+              id="rfp-file"
+              type="file"
+              accept="application/pdf,.pdf"
+              aria-label="Choose an RFP PDF"
+              onChange={(event) => setSelectedFile(event.currentTarget.files?.[0] ?? null)}
+            />
+            <label className="rfp-file-picker" htmlFor="rfp-file">
+              <span className="rfp-file-icon" aria-hidden="true">⇧</span>
+              <span><strong>{selectedFile ? "PDF selected" : "Choose PDF"}</strong><small>PDF documents only</small></span>
+            </label>
+            <button className="button supplier-submit" type="submit" disabled={saving || !selectedFile}>
+              {saving ? "Submitting…" : "Start intake"}<span aria-hidden="true">→</span>
+            </button>
+          </form>
+          <p className="rfp-privacy-note" role="note">Documents are converted before analysis. Detected patient information stops processing and flags Compliance; source text is not shown here.</p>
+          {error && <p className="rfp-message rfp-error" role="alert">{error}</p>}
+          {success && <p className="rfp-message rfp-success" role="status">{success}</p>}
+        </section>
+
+        <section className="rfp-workspace" aria-label="RFP tickets and handoff">
+          <div className="panel rfp-ticket-panel">
+            <div className="panel-heading">
+              <div><p className="eyebrow">Intake queue</p><h2>Tickets</h2></div>
+              <div><Link className="rfp-refresh" href="/rfp-intake/reviews">Review flags</Link>{" "}<button className="rfp-refresh" type="button" onClick={refreshNow} aria-label="Refresh tickets">Refresh</button></div>
+            </div>
+            {loading ? <p className="rfp-empty" role="status">Loading tickets…</p> : tickets.length === 0 ? (
+              <p className="rfp-empty">No RFP tickets yet.</p>
+            ) : (
+              <ul className="rfp-ticket-list">
+                {tickets.map((ticket) => (
+                  <li key={ticket.ticket_id}>
+                    <button
+                      type="button"
+                      className={`rfp-ticket-item${ticket.ticket_id === selectedTicketId ? " is-selected" : ""}`}
+                      aria-pressed={ticket.ticket_id === selectedTicketId}
+                      onClick={() => setSelectedTicketId(ticket.ticket_id)}
+                    >
+                      <span className={`rfp-status ${ticket.status}`}>{statusLabel(ticket)}</span>
+                      <strong>{ticket.metadata?.client_name ?? "Institutional request"}</strong>
+                      <small>{formatDate(ticket.created_at)}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="rfp-ticket-detail" aria-live="polite">
+            {!selectedTicket ? (
+              <section className="panel rfp-empty-detail"><p className="eyebrow">Selected ticket</p><h2>Awaiting an RFP.</h2><p>Ticket details will appear here after upload.</p></section>
+            ) : (
+              <>
+                <section className="panel rfp-detail-heading">
+                  <div className="rfp-detail-title">
+                    <div><p className="eyebrow">Ticket {selectedTicket.ticket_id.slice(0, 8)}</p><h2>{selectedTicket.metadata?.client_name ?? (selectedTicket.phi_detected ? "Compliance review required" : "Institutional request")}</h2></div>
+                    <span className={`rfp-status ${selectedTicket.status}`}>{statusLabel(selectedTicket)}</span>
+                  </div>
+                  <p className="rfp-updated">Updated {formatDate(selectedTicket.updated_at)}</p>
+                  {reasonMessage(selectedTicket) && <p className={selectedTicket.phi_detected ? "rfp-message rfp-error" : "rfp-message rfp-neutral"} role={selectedTicket.phi_detected ? "alert" : "status"}>{reasonMessage(selectedTicket)}</p>}
+                  {selectedTicket.reason_code === "processing_failed" && <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void retryTicket(selectedTicket.ticket_id)}>Retry intake</button>}
+                </section>
+
+                {selectedTicket.metadata && (
+                  <section className="panel rfp-metadata-panel" aria-labelledby="rfp-metadata-title">
+                    <div className="panel-heading"><div><p className="eyebrow">Source-grounded</p><h2 id="rfp-metadata-title">Request details</h2></div></div>
+                    <dl className="rfp-metadata-grid">
+                      <div><dt>Country</dt><dd>{selectedTicket.metadata.client_country ?? "Not specified"}</dd></div>
+                      <div><dt>Program</dt><dd>{selectedTicket.metadata.program_type ?? "Not specified"}</dd></div>
+                      <div><dt>Population</dt><dd>{selectedTicket.metadata.covered_population?.toLocaleString() ?? "Not specified"}</dd></div>
+                      <div><dt>Deadline</dt><dd>{selectedTicket.metadata.deadline_text ?? selectedTicket.metadata.deadline ?? "Not specified"}</dd></div>
+                      <div><dt>Budget</dt><dd>{selectedTicket.metadata.budget_range ?? "Not specified"}</dd></div>
+                      <div><dt>Currency</dt><dd>{selectedTicket.metadata.currency ?? "Not specified"}</dd></div>
+                    </dl>
+                    <p className="rfp-readability">{selectedTicket.metadata.readability_metrics.word_count ?? 0} words · about {selectedTicket.metadata.readability_metrics.estimated_token_count ?? 0} tokens · readability estimate</p>
+                  </section>
+                )}
+
+                {selectedTicket.handoff_summary && (
+                  <section className="panel rfp-summary-panel" aria-labelledby="rfp-summary-title">
+                    <div className="panel-heading"><div><p className="eyebrow">Sales handoff</p><h2 id="rfp-summary-title">What happens next</h2></div></div>
+                    <p>{selectedTicket.handoff_summary}</p>
+                    <div className="rfp-departments">
+                      {selectedTicket.departments.map((department) => (
+                        <article className="rfp-department" key={department.department_id}>
+                          <div className="rfp-department-heading"><h3>{department.department_id === "revenue" ? "Revenue Cycle" : department.department_id === "clinical" ? "Clinical Operations" : "Compliance and Data Governance"}</h3><span>{department.owner_name}</span></div>
+                          {department.key_aspects.length > 0 && <ul>{department.key_aspects.map((aspect, index) => <li key={`${department.department_id}-aspect-${index}`}>{aspect}</li>)}</ul>}
+                          {department.open_questions.length > 0 && <div className="rfp-open-questions"><strong>Open questions</strong><ul>{department.open_questions.map((question, index) => <li key={`${department.department_id}-question-${index}`}>{question}</li>)}</ul></div>}
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
