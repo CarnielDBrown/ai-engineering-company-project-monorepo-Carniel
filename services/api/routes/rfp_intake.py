@@ -20,7 +20,7 @@ from auth.dependencies import get_current_user
 from auth.settings import get_jwt_settings
 from database import get_db
 from models import RfpDepartmentSection, RfpMetadata, RfpTicket
-from services.queue_tasks import run_rfp_intake
+from services.queue_tasks import run_rfp_intake, run_rfp_response_generation
 
 router = APIRouter(prefix="/rfp-intake", tags=["rfp-intake"])
 logger = logging.getLogger("healthcore.rfp_review")
@@ -54,12 +54,20 @@ class DepartmentView(BaseModel):
     owner_name: str
     key_aspects: list[str]
     open_questions: list[str]
+    draft_content: str | None = None
+    evaluation_results: dict | None = None
+    needs_human_review: bool = False
 
 
 class ReviewFlagView(BaseModel):
     ticket_id: UUID
     created_at: datetime
     updated_at: datetime
+
+
+class ResponseGenerationAccepted(BaseModel):
+    ticket_id: UUID
+    status: Literal["drafting"]
 
 
 class TicketView(BaseModel):
@@ -219,20 +227,26 @@ def list_review_flags(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[ReviewFlagView]:
+    is_admin = current_user.get("role") == "admin"
+    owner_uuid = UUID(str(current_user["user_uuid"]))
     secret, _ = get_jwt_settings()
     actor = hmac.new(
         secret.encode("utf-8"),
         f"rfp-review-flags:{current_user['user_uuid']}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    if current_user.get("role") != "admin":
-        logger.info("event=rfp_review_flags_access decision=denied actor_hmac=%s", actor)
-        raise HTTPException(status_code=403, detail="Only admins may view review flags.")
-    logger.info("event=rfp_review_flags_access decision=allowed actor_hmac=%s", actor)
+    logger.info(
+        "event=rfp_review_flags_access decision=allowed scope=%s actor_hmac=%s",
+        "all" if is_admin else "owner",
+        actor,
+    )
+    statement = select(
+        RfpTicket.ticket_id, RfpTicket.created_at, RfpTicket.updated_at
+    ).where(RfpTicket.compliance_review_required.is_(True))
+    if not is_admin:
+        statement = statement.where(RfpTicket.created_by_uuid == owner_uuid)
     rows = session.exec(
-        select(RfpTicket.ticket_id, RfpTicket.created_at, RfpTicket.updated_at)
-        .where(RfpTicket.compliance_review_required.is_(True))
-        .order_by(RfpTicket.updated_at.desc(), RfpTicket.ticket_id)
+        statement.order_by(RfpTicket.updated_at.desc(), RfpTicket.ticket_id)
         .offset(offset)
         .limit(limit)
     ).all()
@@ -259,9 +273,11 @@ def retry_rfp_ticket(
     if ticket is None:
         raise HTTPException(status_code=404, detail="RFP ticket not found.")
     if ticket.status != "discarded" or ticket.reason_code != "processing_failed":
-        raise HTTPException(status_code=409, detail="This ticket cannot be retried.")
+        raise HTTPException(
+            status_code=409, detail="This ticket cannot be retried.")
     if not Path(ticket.raw_pdf_path).is_file():
-        raise HTTPException(status_code=409, detail="The source PDF is unavailable.")
+        raise HTTPException(
+            status_code=409, detail="The source PDF is unavailable.")
 
     claimed = session.exec(
         update(RfpTicket).where(
@@ -276,7 +292,8 @@ def retry_rfp_ticket(
     )
     if claimed.rowcount != 1:
         session.rollback()
-        raise HTTPException(status_code=409, detail="This ticket cannot be retried.")
+        raise HTTPException(
+            status_code=409, detail="This ticket cannot be retried.")
     session.commit()
     try:
         run_rfp_intake.delay(str(ticket_id))
@@ -295,6 +312,65 @@ def retry_rfp_ticket(
             status_code=503, detail="RFP processing could not be queued. Please try again later."
         ) from None
     return TicketAccepted(ticket_id=ticket_id, status="analyzing")
+
+
+@router.post(
+    "/tickets/{ticket_id}/generate-response",
+    response_model=ResponseGenerationAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def generate_rfp_response(
+    ticket_id: UUID,
+    session: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> ResponseGenerationAccepted:
+    """Start Part 2 from a completed, owner-visible Part 1 ticket."""
+    owner_uuid = UUID(str(current_user["user_uuid"]))
+    ticket = session.exec(
+        select(RfpTicket).where(
+            RfpTicket.ticket_id == ticket_id,
+            RfpTicket.created_by_uuid == owner_uuid,
+        )
+    ).first()
+    if ticket is None:
+        raise HTTPException(status_code=404, detail="RFP ticket not found.")
+    if ticket.status != "intake_complete" or not isinstance(ticket.handoff_payload, dict):
+        raise HTTPException(
+            status_code=409,
+            detail="Response generation requires a completed Part 1 handoff.",
+        )
+    departments = ticket.handoff_payload.get("departments")
+    if not isinstance(departments, list) or len(departments) != 3:
+        raise HTTPException(
+            status_code=409, detail="Part 1 handoff is incomplete.")
+    claimed = session.exec(
+        update(RfpTicket)
+        .where(
+            RfpTicket.ticket_id == ticket_id,
+            RfpTicket.created_by_uuid == owner_uuid,
+            RfpTicket.status == "intake_complete",
+        )
+        .values(status="drafting", updated_at=datetime.now(timezone.utc))
+    )
+    if claimed.rowcount != 1:
+        session.rollback()
+        raise HTTPException(
+            status_code=409, detail="Response generation already started.")
+    session.commit()
+    try:
+        run_rfp_response_generation.delay(str(ticket_id))
+    except Exception:
+        session.exec(
+            update(RfpTicket)
+            .where(RfpTicket.ticket_id == ticket_id, RfpTicket.status == "drafting")
+            .values(status="intake_complete", updated_at=datetime.now(timezone.utc))
+        )
+        session.commit()
+        raise HTTPException(
+            status_code=503,
+            detail="Response generation could not be queued. Please try again later.",
+        ) from None
+    return ResponseGenerationAccepted(ticket_id=ticket_id, status="drafting")
 
 
 @router.get("/tickets/{ticket_id}", response_model=TicketView)

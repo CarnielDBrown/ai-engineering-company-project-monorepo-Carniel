@@ -6,6 +6,7 @@ import { Sidebar } from "@/components/sidebar";
 import { ApiRequestError } from "@/lib/auth";
 import {
   getRfpTickets,
+  generateRfpResponse,
   retryRfpTicket,
   RfpTicket,
   uploadRfpPdf,
@@ -18,12 +19,15 @@ const POLL_INTERVAL_MS = 4000;
 function safeError(cause: unknown): string {
   return cause instanceof ApiRequestError
     ? cause.message
-    : "Unable to complete RFP intake. Check your connection and try again.";
+    : "Unable to complete the RFP operation. Check your connection and try again.";
 }
 
 function statusLabel(ticket: RfpTicket): string {
   if (ticket.reason_code === "processing_failed") return "Processing failed";
   if (ticket.status === "intake_complete") return "Intake complete";
+  if (ticket.status === "drafting") return "Drafting proposal";
+  if (ticket.status === "under_evaluation") return "Evaluating proposal";
+  if (ticket.status === "needs_human_review") return "Needs human review";
   return ticket.status === "analyzing" ? "Analyzing" : "Discarded";
 }
 
@@ -73,7 +77,7 @@ export default function RfpIntakePage() {
             : current || nextTickets[0]?.ticket_id || "",
         );
         setError("");
-        if (nextTickets.some((ticket) => ticket.status === "analyzing")) {
+        if (nextTickets.some((ticket) => ["analyzing", "drafting", "under_evaluation"].includes(ticket.status))) {
           timer = window.setTimeout(() => void refreshTickets(), POLL_INTERVAL_MS);
         }
       } catch (cause) {
@@ -132,6 +136,21 @@ export default function RfpIntakePage() {
     try {
       await retryRfpTicket(ticketId);
       setSuccess("RFP intake restarted.");
+      setRefreshSequence((current) => current + 1);
+    } catch (cause) {
+      setError(safeError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function generateResponse(ticketId: string) {
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await generateRfpResponse(ticketId);
+      setSuccess("Proposal generation started from the department handoff.");
       setRefreshSequence((current) => current + 1);
     } catch (cause) {
       setError(safeError(cause));
@@ -225,6 +244,8 @@ export default function RfpIntakePage() {
                   <p className="rfp-updated">Updated {formatDate(selectedTicket.updated_at)}</p>
                   {reasonMessage(selectedTicket) && <p className={selectedTicket.phi_detected ? "rfp-message rfp-error" : "rfp-message rfp-neutral"} role={selectedTicket.phi_detected ? "alert" : "status"}>{reasonMessage(selectedTicket)}</p>}
                   {selectedTicket.reason_code === "processing_failed" && <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void retryTicket(selectedTicket.ticket_id)}>Retry intake</button>}
+                  {selectedTicket.status === "intake_complete" && <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void generateResponse(selectedTicket.ticket_id)}>Generate proposal draft</button>}
+                  {selectedTicket.status === "needs_human_review" && <p className="rfp-message rfp-neutral" role="status">One or more sections need owner review. The drafts and evaluation feedback are retained for the next milestone.</p>}
                 </section>
 
                 {selectedTicket.metadata && (
@@ -252,6 +273,8 @@ export default function RfpIntakePage() {
                           <div className="rfp-department-heading"><h3>{department.department_id === "revenue" ? "Revenue Cycle" : department.department_id === "clinical" ? "Clinical Operations" : "Compliance and Data Governance"}</h3><span>{department.owner_name}</span></div>
                           {department.key_aspects.length > 0 && <ul>{department.key_aspects.map((aspect, index) => <li key={`${department.department_id}-aspect-${index}`}>{aspect}</li>)}</ul>}
                           {department.open_questions.length > 0 && <div className="rfp-open-questions"><strong>Open questions</strong><ul>{department.open_questions.map((question, index) => <li key={`${department.department_id}-question-${index}`}>{question}</li>)}</ul></div>}
+                          {department.draft_content && <section aria-label={`${department.department_id} proposal draft`}><h4>Proposal draft{department.needs_human_review ? " · Human review required" : ""}</h4><p>{department.draft_content}</p></section>}
+                          {department.evaluation_results && <section aria-label={`${department.department_id} evaluation`}><strong>{department.evaluation_results.overall_pass ? "Evaluation passed" : "Evaluation needs changes"}</strong><p>{department.evaluation_results.feedback_for_generator}</p><small>Readability {department.evaluation_results.readability.pass ? "passed" : "failed"} · Relevance {department.evaluation_results.relevance.pass ? "passed" : "failed"} · Compliance {department.evaluation_results.compliance.pass ? "passed" : "failed"}</small></section>}
                         </article>
                       ))}
                     </div>

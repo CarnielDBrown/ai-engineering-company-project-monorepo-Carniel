@@ -57,7 +57,8 @@ def generate_agent_response(
     context: list[dict[str, Any]],
     memory_facts: list[dict[str, str]],
     *,
-    response_mode: Literal["company", "general", "general_healthcare"] = "company",
+    response_mode: Literal["company", "general",
+                           "general_healthcare"] = "company",
 ) -> dict[str, Any]:
     """Generate a grounded answer and optional memory proposal in one model call."""
     api_key = os.getenv("RAG_GENERATION_API_KEY", "").strip()
@@ -78,17 +79,20 @@ def generate_agent_response(
     try:
         parsed = json.loads(content or "")
     except (TypeError, json.JSONDecodeError) as exc:
-        GUARDRAILS.record("structural", "output_rejected", "invalid_json_response")
+        GUARDRAILS.record("structural", "output_rejected",
+                          "invalid_json_response")
         raise AgentGraphError(
             "Agent returned invalid structured output") from exc
     answer = parsed.get("answer") if isinstance(parsed, dict) else None
     proposal = parsed.get("memory_proposal") if isinstance(
         parsed, dict) else None
     if not isinstance(answer, str) or not answer.strip():
-        GUARDRAILS.record("structural", "output_rejected", "missing_answer_field")
+        GUARDRAILS.record("structural", "output_rejected",
+                          "missing_answer_field")
         raise AgentGraphError("Agent returned an empty structured answer")
     if proposal is not None and not isinstance(proposal, dict):
-        GUARDRAILS.record("structural", "output_rejected", "invalid_memory_proposal_field")
+        GUARDRAILS.record("structural", "output_rejected",
+                          "invalid_memory_proposal_field")
         raise AgentGraphError("Agent returned an invalid memory proposal")
     if response_mode != "company":
         proposal = None
@@ -441,7 +445,8 @@ def run_agent_graph(
                         run_id, answer, trace, conversation_id=conversation)
 
         if guard.disposition == "redirect":
-            memory_facts = store.read(owner) if store is not None and owner is not None else []
+            memory_facts = store.read(
+                owner) if store is not None and owner is not None else []
             if guard.response is not None:
                 answer = guard.response
             else:

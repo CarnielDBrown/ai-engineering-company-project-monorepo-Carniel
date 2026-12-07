@@ -6,18 +6,63 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
+    Date,
+    DateTime,
+    Identity,
+    Integer,
     Index,
     JSON,
     Numeric,
+    String,
+    Table,
     Text,
     UniqueConstraint,
+    Uuid,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field as SQLField
 from sqlmodel import Relationship, SQLModel
+
+# These tables are migration-managed operational records rather than SQLModel
+# classes. Register their schema so Alembic recognizes them as application
+# tables instead of proposing destructive drops during metadata comparisons.
+Table(
+    "job_runs",
+    SQLModel.metadata,
+    Column("id", Uuid(), primary_key=True,
+           server_default=text("gen_random_uuid()")),
+    Column("job_name", Text, nullable=False),
+    Column("target_date", Date, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=True),
+    Column("finished_at", DateTime(timezone=True), nullable=True),
+    Column("error_message", Text, nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False,
+           server_default=text("now()")),
+    CheckConstraint(
+        "status IN ('pending', 'processing', 'completed', 'failed')",
+        name="ck_job_runs_status",
+    ),
+    UniqueConstraint("job_name", "target_date",
+                     name="uq_job_runs_job_name_target_date"),
+    Index("ix_job_runs_job_name_target_date", "job_name", "target_date"),
+)
+Table(
+    "task_dead_letters",
+    SQLModel.metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("task_id", String(255), nullable=False, unique=True),
+    Column("attempt", Integer, nullable=False),
+    Column("error_message", Text, nullable=False),
+    Column("failed_at", DateTime(timezone=True), nullable=False,
+           server_default=text("now()")),
+    CheckConstraint("attempt >= 1", name="ck_task_dead_letters_attempt"),
+    Index("ix_task_dead_letters_failed_at", "failed_at"),
+)
 
 SupplierCountry = Literal["USA", "UK"]
 SupplierStatus = Literal["active", "suspended"]
@@ -221,7 +266,8 @@ class RfpTicket(SQLModel, table=True):
         Index("ix_rfp_tickets_status_created", "status", "created_at"),
         UniqueConstraint("rfp_id", name="uq_rfp_tickets_rfp_id"),
         CheckConstraint(
-            "status IN ('analyzing', 'discarded', 'intake_complete')",
+            "status IN ('analyzing', 'discarded', 'intake_complete', "
+            "'drafting', 'under_evaluation', 'needs_human_review')",
             name="ck_rfp_tickets_status",
         ),
         CheckConstraint(
@@ -275,7 +321,8 @@ class RfpMetadata(SQLModel, table=True):
     )
 
     rfp_id: UUID = SQLField(primary_key=True)
-    ticket_id: UUID = SQLField(foreign_key="rfp_tickets.ticket_id")
+    ticket_id: UUID = SQLField(
+        foreign_key="rfp_tickets.ticket_id", ondelete="CASCADE")
     client_name: str | None = SQLField(
         default=None, sa_column=Column(Text, nullable=True))
     client_country: str | None = SQLField(
@@ -316,7 +363,8 @@ class RfpDepartmentSection(SQLModel, table=True):
     )
 
     id: UUID = SQLField(default_factory=uuid4, primary_key=True)
-    ticket_id: UUID = SQLField(foreign_key="rfp_tickets.ticket_id", index=True)
+    ticket_id: UUID = SQLField(
+        foreign_key="rfp_tickets.ticket_id", index=True, ondelete="CASCADE")
     department_id: str = SQLField(
         sa_column=Column(Text, nullable=False))
     owner_name: str = SQLField(
@@ -329,6 +377,12 @@ class RfpDepartmentSection(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(
             JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    draft_content: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    evaluation_results: dict[str, Any] | None = SQLField(
+        default=None,
+        sa_column=Column(JSON().with_variant(JSONB, "postgresql"), nullable=True))
+    needs_human_review: bool = False
 
 
 def utc_now() -> datetime:

@@ -20,6 +20,7 @@ def test_guardrail_summary_returns_counts_without_event_content(client, monkeypa
     )
 
     assert response.status_code == 200
-    assert response.json() == {"structural": 0, "content": 0, "security": 1, "total": 1}
+    assert response.json() == {"structural": 0,
+                               "content": 0, "security": 1, "total": 1}
     assert "instruction_change_attempt" not in response.text
     GUARDRAILS.reset()

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from jose import jwt
+from fastapi.testclient import TestClient
 
+import database
 from auth.security import ALGORITHM
 from conftest import auth_headers, login, register
+from main import app
 
 
 def test_registration_login_and_me_exposes_linked_profile_only(client):
@@ -25,6 +31,38 @@ def test_registration_login_and_me_exposes_linked_profile_only(client):
     assert "hashed_password" not in me.text
     assert client.get(
         "/profiles/me", headers=headers).json()["user_id"] == user["id"]
+
+
+def test_registered_account_survives_process_restart_with_hashed_password(client):
+    register(client)
+    with database.get_database() as store:
+        account = store.table(database.USERS_TABLE).all()[0]
+        assert account["hashed_password"] != "Correct-Horse-42"
+        assert account["hashed_password"].startswith(("$2a$", "$2b$", "$2y$"))
+        assert "password" not in account
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import database; from auth.security import verify_password; "
+            "user = database.get_user_by_email('user@example.com'); "
+            "assert user and verify_password('Correct-Horse-42', user['hashed_password'])",
+        ],
+        cwd=Path(database.__file__).parent,
+        env={**os.environ, "TINYDB_PATH": str(database.DATABASE_PATH)},
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+
+    with TestClient(app) as restarted_client:
+        token = login(restarted_client)
+        response = restarted_client.get(
+            "/auth/me", headers=auth_headers(token))
+
+    assert response.status_code == 200
+    assert response.json()["email"] == "user@example.com"
 
 
 def test_auth_required_for_business_routes_and_invalid_tokens(client):

@@ -29,11 +29,11 @@ describe("RFP review flags", () => {
     expect(screen.queryByText(/patient name|diagnosis/i)).toBeNull();
   });
 
-  it("shows an access restriction for non-administrators", async () => {
-    mockedAuthFetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  it("shows an empty owner-scoped queue for a non-administrator", async () => {
+    mockedAuthFetch.mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
     render(<RfpReviewsPage />);
 
-    expect((await screen.findByRole("alert")).textContent).toBe("Only administrators may view review flags.");
+    expect(await screen.findByText("No review flags.")).toBeTruthy();
   });
 
   it("loads older flagged tickets on the next page", async () => {

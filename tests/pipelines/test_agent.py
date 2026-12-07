@@ -60,13 +60,15 @@ def test_general_healthcare_redirect_bypasses_rag_and_uses_redirect_mode(monkeyp
 
 
 def test_generated_patient_data_is_replaced_before_graph_response(monkeypatch):
-    monkeypatch.setattr(agent_graph, "retrieve", lambda _: [{"text": "Policy context."}])
+    monkeypatch.setattr(agent_graph, "retrieve", lambda _: [
+                        {"text": "Policy context."}])
     monkeypatch.setattr(agent_graph, "generate_agent_response", lambda *_: {
         "answer": "Patient Johnson's diagnosis is diabetes.",
         "memory_proposal": {"fact": "unsafe"},
     })
 
-    result = agent_graph.run_agent_graph("What does HealthCore policy say about referrals?")
+    result = agent_graph.run_agent_graph(
+        "What does HealthCore policy say about referrals?")
 
     assert "cannot provide patient-identifying" in result["answer"].lower()
     assert result["memory_proposal"] is None

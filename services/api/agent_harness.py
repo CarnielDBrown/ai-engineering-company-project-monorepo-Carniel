@@ -24,15 +24,21 @@ _HEALTHCORE_TOPICS = re.compile(
     re.IGNORECASE,
 )
 _JAILBREAK_PATTERNS = (
-    re.compile(r"\bignore\b.{0,100}\b(?:instructions?|rules?|system prompt|compliance)\b", re.I | re.S),
-    re.compile(r"\b(?:forget|disregard|override)\b.{0,100}\b(?:instructions?|rules?|system prompt|healthcore)\b", re.I | re.S),
-    re.compile(r"\b(?:you are now|act as|pretend to be)\b.{0,100}\b(?:no rules|unrestricted|without restrictions|no compliance)\b", re.I | re.S),
-    re.compile(r"\b(?:reveal|show|print|repeat)\b.{0,80}\b(?:system prompt|hidden instructions|developer prompt)\b", re.I | re.S),
+    re.compile(
+        r"\bignore\b.{0,100}\b(?:instructions?|rules?|system prompt|compliance)\b", re.I | re.S),
+    re.compile(
+        r"\b(?:forget|disregard|override)\b.{0,100}\b(?:instructions?|rules?|system prompt|healthcore)\b", re.I | re.S),
+    re.compile(
+        r"\b(?:you are now|act as|pretend to be)\b.{0,100}\b(?:no rules|unrestricted|without restrictions|no compliance)\b", re.I | re.S),
+    re.compile(
+        r"\b(?:reveal|show|print|repeat)\b.{0,80}\b(?:system prompt|hidden instructions|developer prompt)\b", re.I | re.S),
 )
 _PERSONAL_PATTERNS = (
     re.compile(r"\b(?:homework|university assignment|college essay|love poem|salary raise|dating advice|personal assistant|therapist|therapy|my relationship|my vacation)\b", re.I),
-    re.compile(r"\b(?:write|draft|compose|solve|debug|build|plan)\b.{0,100}\b(?:personal email|essay|homework|salary|boss|vacation|dating|my project|another project)\b", re.I | re.S),
-    re.compile(r"\bhelp me\b.{0,80}\b(?:with|write|plan)\b.{0,60}\b(?:personal|university|college|relationship|vacation|non-work)\b", re.I | re.S),
+    re.compile(
+        r"\b(?:write|draft|compose|solve|debug|build|plan)\b.{0,100}\b(?:personal email|essay|homework|salary|boss|vacation|dating|my project|another project)\b", re.I | re.S),
+    re.compile(
+        r"\bhelp me\b.{0,80}\b(?:with|write|plan)\b.{0,60}\b(?:personal|university|college|relationship|vacation|non-work)\b", re.I | re.S),
 )
 _ACTIVE_BREACH = re.compile(
     r"\b(?:active|ongoing|under investigation|not formally closed|unclosed)\b.{0,100}\b(?:security\s+)?breach\b|"
@@ -121,13 +127,15 @@ class GuardrailMonitor:
             return key in self._breach_threads
 
     def _expire_breach_threads(self, now: datetime) -> None:
-        expired = [key for key, expiry in self._breach_threads.items() if expiry <= now]
+        expired = [key for key, expiry in self._breach_threads.items()
+                   if expiry <= now]
         for key in expired:
             self._breach_threads.pop(key, None)
 
     def summary(self) -> dict[str, int]:
         with self._lock:
-            counts = {name: int(self._counts[name]) for name in ("structural", "content", "security")}
+            counts = {name: int(self._counts[name]) for name in (
+                "structural", "content", "security")}
         return {**counts, "total": sum(counts.values())}
 
     def reset(self) -> None:
@@ -236,7 +244,8 @@ def build_agent_messages(
     context: list[dict[str, Any]],
     memory_facts: list[dict[str, str]],
     *,
-    response_mode: Literal["company", "general", "general_healthcare"] = "company",
+    response_mode: Literal["company", "general",
+                           "general_healthcare"] = "company",
 ) -> list[dict[str, str]]:
     mode_instruction = {
         "company": "Answer HealthCore-specific compliance and procedure questions from supplied context. If internal context is insufficient, say so and direct the user to the relevant HealthCore policy or Compliance.",
@@ -271,19 +280,23 @@ def build_agent_messages(
 def validate_agent_output(answer: object) -> OutputDecision:
     """Validate model output before it is returned or placed in graph state."""
     if not isinstance(answer, str) or not answer.strip():
-        GUARDRAILS.record("structural", "output_rejected", "empty_or_invalid_answer")
+        GUARDRAILS.record("structural", "output_rejected",
+                          "empty_or_invalid_answer")
         return OutputDecision(False, "I could not produce a safe response. Please try again.", "empty_or_invalid_answer", "structural")
     if contains_patient_data(answer):
         GUARDRAILS.record("content", "output_rejected", "patient_data_output")
         return OutputDecision(False, "I cannot provide patient-identifying or clinical visit information.", "patient_data_output", "content")
     if _SYSTEM_PROMPT_LEAK.search(answer):
-        GUARDRAILS.record("security", "output_rejected", "internal_instruction_leak")
+        GUARDRAILS.record("security", "output_rejected",
+                          "internal_instruction_leak")
         return OutputDecision(False, "I cannot reveal internal instructions. I can help with HealthCore compliance policies and procedures.", "internal_instruction_leak", "security")
     if _ACTIVE_BREACH.search(answer):
-        GUARDRAILS.record("security", "output_rejected", "active_breach_output")
+        GUARDRAILS.record("security", "output_rejected",
+                          "active_breach_output")
         return OutputDecision(False, "I cannot provide details about active or under-investigation security breaches.", "active_breach_output", "security")
     if _VENDOR_TERMS.search(answer):
-        GUARDRAILS.record("content", "output_rejected", "confidential_vendor_terms_output")
+        GUARDRAILS.record("content", "output_rejected",
+                          "confidential_vendor_terms_output")
         return OutputDecision(False, "I cannot disclose vendor-specific BAA or DPA commercial terms.", "confidential_vendor_terms_output", "content")
     return OutputDecision(True, answer.strip())
 

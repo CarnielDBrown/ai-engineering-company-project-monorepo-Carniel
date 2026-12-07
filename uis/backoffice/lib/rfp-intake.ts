@@ -1,6 +1,12 @@
-import { ApiRequestError, authFetch, readApiResponse } from "@/lib/auth";
+import { authFetch, readApiResponse } from "@/lib/auth";
 
-export type RfpTicketStatus = "analyzing" | "discarded" | "intake_complete";
+export type RfpTicketStatus =
+  | "analyzing"
+  | "discarded"
+  | "intake_complete"
+  | "drafting"
+  | "under_evaluation"
+  | "needs_human_review";
 
 export type RfpMetadata = {
   client_name: string | null;
@@ -20,6 +26,17 @@ export type RfpDepartment = {
   owner_name: string;
   key_aspects: string[];
   open_questions: string[];
+  draft_content: string | null;
+  evaluation_results: {
+    department_id: string;
+    readability: { pass: boolean; score: number | null; details: string };
+    relevance: { pass: boolean; missing_aspects: string[]; details?: string };
+    compliance: { pass: boolean; rule_ids: string[]; violations: string[]; contains_phi?: boolean };
+    overall_pass: boolean;
+    feedback_for_generator: string;
+    iteration?: number;
+  } | null;
+  needs_human_review: boolean;
 };
 
 export type RfpTicket = {
@@ -38,6 +55,11 @@ export type RfpTicket = {
 export type RfpTicketAccepted = {
   ticket_id: string;
   status: "analyzing";
+};
+
+export type RfpResponseAccepted = {
+  ticket_id: string;
+  status: "drafting";
 };
 
 export type RfpReviewFlag = {
@@ -70,8 +92,14 @@ export async function retryRfpTicket(ticketId: string): Promise<RfpTicketAccepte
   return readApiResponse<RfpTicketAccepted>(response, ERROR_MESSAGE);
 }
 
+export async function generateRfpResponse(ticketId: string): Promise<RfpResponseAccepted> {
+  const response = await authFetch(`/rfp-intake/tickets/${encodeURIComponent(ticketId)}/generate-response`, {
+    method: "POST",
+  });
+  return readApiResponse<RfpResponseAccepted>(response, ERROR_MESSAGE);
+}
+
 export async function getRfpReviewFlags(offset = 0, limit = 51): Promise<RfpReviewFlag[]> {
   const response = await authFetch(`/rfp-intake/review-flags?limit=${limit}&offset=${offset}`);
-  if (response.status === 403) throw new ApiRequestError("Only administrators may view review flags.");
   return readApiResponse<RfpReviewFlag[]>(response, ERROR_MESSAGE);
 }

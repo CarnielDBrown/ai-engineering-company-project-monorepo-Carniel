@@ -1,3 +1,12 @@
+
+## Part 2: response generation and evaluation
+
+`response_generation.py` consumes the persisted Part 1 `handoff_payload` (ticket ID, summary, metadata, and the three department `key_aspects`/`open_questions` records). It does not open or re-parse the PDF. Each department has a distinct generator prompt; Revenue, Clinical Operations, and Compliance sections run independently in parallel. Each draft is evaluated with `textstat` readability, a relevance evaluator over its department handoff, and deterministic checks anchored to `healthcore-BRIEFING.en.md` (PHI prohibition, US BAA, UK DPA + UK GDPR, and country-specific Revenue currency). Numeric claims must be supported by Part 1 metadata/workstream handoff.
+
+Failed sections receive specific feedback and are regenerated at most twice. The last safe draft and structured `EvaluationResult` are retained on exhaustion with `needs_human_review=true`; a failed section never discards the ticket. Unsafe model output is replaced with a non-sensitive withheld-draft marker before persistence. Ticket status moves through `drafting` and `under_evaluation`, ending at `needs_human_review` if any section fails; otherwise it remains at `under_evaluation` for Part 3. The stored Part 1 handoff is extended with a `response_generation` object.
+
+The readability threshold (Flesch Reading Ease >= 30) and two-attempt loop are implementation defaults, not HealthCore-approved policy. Generated rates, payment terms, capacity, legal sufficiency, and Compliance approval are never invented or asserted.
+
 # RFP Intake Pipeline
 
 The dedicated `graph.py` implements Milestone 9 Part 1 as a LangGraph workflow. It is not part of the HealthCore policy-support graph. FastAPI creates and queries tickets; the existing Celery worker receives only `ticket_id` and runs the graph asynchronously.

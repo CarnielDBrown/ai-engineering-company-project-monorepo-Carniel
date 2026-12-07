@@ -103,3 +103,11 @@ def run_rfp_intake(ticket_id: str) -> dict[str, str]:
     from rfp_intake_service import process_rfp_ticket
 
     return process_rfp_ticket(ticket_id)
+
+
+@app.task(name="healthcore.run_rfp_response_generation", acks_late=True)
+def run_rfp_response_generation(ticket_id: str) -> dict[str, str]:
+    """Generate/evaluate proposal sections using only a ticket identifier."""
+    from rfp_intake_service import process_rfp_response_generation
+
+    return process_rfp_response_generation(ticket_id)

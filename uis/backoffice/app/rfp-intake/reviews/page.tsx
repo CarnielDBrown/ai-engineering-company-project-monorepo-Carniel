@@ -39,7 +39,7 @@ export default function RfpReviewsPage() {
           <div><p className="eyebrow">Compliance and Data Governance</p><h1>Review flags.</h1></div>
         </section>
         <section className="panel" aria-labelledby="review-flags-title">
-          <div className="panel-heading"><div><p className="eyebrow">Administrator queue</p><h2 id="review-flags-title">Flagged tickets</h2></div></div>
+          <div className="panel-heading"><div><p className="eyebrow">Your compliance queue</p><h2 id="review-flags-title">Flagged tickets</h2></div></div>
           {loading && <p className="rfp-empty" role="status">Loading review flags…</p>}
           {error && <p className="rfp-message rfp-error" role="alert">{error}</p>}
           {!loading && !error && flags.length === 0 && <p className="rfp-empty">No review flags.</p>}
