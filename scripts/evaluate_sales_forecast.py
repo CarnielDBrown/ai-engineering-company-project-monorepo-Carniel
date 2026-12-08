@@ -13,17 +13,26 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+from sklearn.model_selection import TimeSeriesSplit
+
+from scripts.sales_forecast import FEATURES, features, fit_model, forecast, load_sales, month_number, split_sales
 
 
 def temporal_folds(training_index, splits=5, validation_months=12):
     index = pd.DatetimeIndex(training_index)
     if not index.equals(pd.date_range(index.min(), periods=len(index), freq="MS")):
+        raise ValueError("Training months must be unique, consecutive, and ordered")
         raise ValueError(
             "Training months must be unique, consecutive, and ordered")
     splitter = TimeSeriesSplit(n_splits=splits, test_size=validation_months)
     folds = []
     for training, validation in splitter.split(np.arange(len(index))):
         if training[-1] >= validation[0] or validation[0] != training[-1] + 1:
+            raise ValueError("Fold training must precede validation without a gap")
             raise ValueError(
                 "Fold training must precede validation without a gap")
         folds.append((training, validation))
@@ -61,6 +70,7 @@ def evaluate_fold(training, validation):
 
 def evaluate_training(training):
     if not training.index.equals(pd.date_range("2016-01-01", "2023-12-01", freq="MS")):
+        raise ValueError("Cross-validation requires exactly the 2016-2023 training period")
         raise ValueError(
             "Cross-validation requires exactly the 2016-2023 training period")
     return [evaluate_fold(training.iloc[train], training.iloc[validation])
@@ -79,6 +89,12 @@ def diagnose(folds):
 
 def write_results(folds, output_dir):
     output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "evaluation_metrics.json").write_text(json.dumps(folds, indent=2, allow_nan=False) + "\n")
+    figure, axis = plt.subplots(figsize=(9, 5))
+    sizes = [fold["training_months"] for fold in folds]
+    axis.plot(sizes, [fold["train_rmse_usd"] for fold in folds], marker="o", label="Training RMSE")
+    axis.plot(sizes, [fold["validation_rmse_usd"] for fold in folds], marker="o", label="Recursive validation RMSE")
+    axis.set(title="HealthCore expanding-window learning curve", xlabel="Training months", ylabel="RMSE (USD)")
     (output_dir / "evaluation_metrics.json").write_text(json.dumps(folds,
                                                                    indent=2, allow_nan=False) + "\n")
     figure, axis = plt.subplots(figsize=(9, 5))
@@ -98,6 +114,7 @@ def write_results(folds, output_dir):
     summary = []
     for metric in ("train_mae_usd", "train_rmse_usd", "validation_mae_usd", "validation_rmse_usd"):
         values = [fold[metric] for fold in folds]
+        summary.append(f"- {metric}: ${np.mean(values):,.2f} +/- ${np.std(values, ddof=0):,.2f}")
         summary.append(
             f"- {metric}: ${np.mean(values):,.2f} +/- ${np.std(values, ddof=0):,.2f}")
     rows = ["| Train period | Validation period | Train MAE | Train RMSE | Validation MAE | Validation RMSE | Bias (forecast - actual) |",
@@ -105,6 +122,7 @@ def write_results(folds, output_dir):
     for fold in folds:
         rows.append(f"| {fold['training_start']} to {fold['training_end']} | {fold['validation_start']} to {fold['validation_end']} | ${fold['train_mae_usd']:,.0f} | ${fold['train_rmse_usd']:,.0f} | ${fold['validation_mae_usd']:,.0f} | ${fold['validation_rmse_usd']:,.0f} | ${fold['validation_bias_usd']:,.0f} |")
     train_percent = np.mean([fold["train_rmse_percent"] for fold in folds])
+    validation_percent = np.mean([fold["validation_rmse_percent"] for fold in folds])
     validation_percent = np.mean(
         [fold["validation_rmse_percent"] for fold in folds])
     report = "\n".join([
@@ -125,6 +143,7 @@ def write_results(folds, output_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, default=Path("data/raw/healthcore_sales.csv"))
     parser.add_argument("--input", type=Path,
                         default=Path("data/raw/healthcore_sales.csv"))
     parser.add_argument("--output", type=Path, default=Path("data/eval"))
@@ -135,4 +154,5 @@ def main():
 
 
 if __name__ == "__main__":
+    main()
     main()
