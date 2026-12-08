@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import TimeoutError as FuturesTimeoutError
+from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 from datetime import datetime
 
@@ -37,6 +39,8 @@ class TicketLookupOutput(BaseModel):
 class InventoryLookupInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_id: int | None = Field(default=None, gt=0)
+    product_query: str | None = Field(
+        default=None, min_length=1, max_length=100)
     product_query: str | None = Field(default=None, min_length=1, max_length=100)
 
 
@@ -74,6 +78,9 @@ def lookup_ticket(ticket_id: int) -> TicketLookupOutput:
     """Read one operational incident by ID; free-text fields are never returned."""
     payload = TicketLookupInput(ticket_id=ticket_id)
     try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_lookup_ticket_now, payload.ticket_id)
+            return future.result(timeout=TOOL_TIMEOUT_SECONDS)
         future = _TOOL_EXECUTOR.submit(_lookup_ticket_now, payload.ticket_id)
         return future.result(timeout=TOOL_TIMEOUT_SECONDS)
     except Exception as error:
@@ -100,6 +107,12 @@ def _lookup_inventory_now(payload: InventoryLookupInput) -> InventoryLookupOutpu
             return InventoryLookupOutput(found=False, product_id=payload.product_id, error="Product not found")
 
         deliveries = session.exec(
+            select(func.sum(SupplyDelivery.quantity)).where(
+                SupplyDelivery.supply_id == supply.id)
+        ).one()
+        consumptions = session.exec(
+            select(func.sum(SupplyConsumption.quantity)).where(
+                SupplyConsumption.supply_id == supply.id)
             select(func.sum(SupplyDelivery.quantity)).where(SupplyDelivery.supply_id == supply.id)
         ).one()
         consumptions = session.exec(
@@ -119,6 +132,14 @@ def _lookup_inventory_now(payload: InventoryLookupInput) -> InventoryLookupOutpu
 
 def lookup_inventory(product_id: int | None = None, product_query: str | None = None) -> InventoryLookupOutput:
     """Read live product stock by ID or name/SKU; this function has no write operations."""
+    payload = InventoryLookupInput(
+        product_id=product_id, product_query=product_query)
+    if payload.product_id is None and not payload.product_query:
+        return InventoryLookupOutput(found=False, error="Missing product lookup")
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(_lookup_inventory_now, payload)
+            return future.result(timeout=TOOL_TIMEOUT_SECONDS)
     payload = InventoryLookupInput(product_id=product_id, product_query=product_query)
     if payload.product_id is None and not payload.product_query:
         return InventoryLookupOutput(found=False, error="Missing product lookup")

@@ -53,6 +53,7 @@ services:
       TELEMETRY_ENDPOINT: ${TELEMETRY_ENDPOINT:-}
       RAG_QDRANT_URL: ${RAG_QDRANT_URL:-http://qdrant:6333}
       RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.30}
+      HEALTHCORE_MCP_URL: ${HEALTHCORE_MCP_URL:-http://mcp:8001/mcp}
     depends_on:
       redis:
         condition: service_healthy
@@ -61,7 +62,16 @@ services:
     networks:
       - healthcore
 
-  mcp:
+  qdrant:
+    image: qdrant/qdrant:v1.13.6
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - healthcore
+
+  mcp-api-tools:
     build:
       context: .
       dockerfile: services/Dockerfile
@@ -81,6 +91,8 @@ services:
       ]
     ports:
       - "8765:8765"
+    env_file:
+      - ./services/api/.env
     volumes:
       - ./mcps:/app/mcps:ro
     environment:
@@ -96,12 +108,24 @@ services:
     networks:
       - healthcore
 
-  qdrant:
-    image: qdrant/qdrant:v1.13.6
+  mcp:
+    build:
+      context: .
+      dockerfile: services/Dockerfile
+    command: ["uv", "run", "--project", "/app/services/api", "python", "/app/mcps/healthcore-company-tools/server.py"]
     ports:
-      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:8001:8001"
+    env_file:
+      - ./services/api/.env
     volumes:
-      - qdrant-data:/qdrant/storage
+      - ./services/api:/app/services/api
+      - ./mcps/healthcore-company-tools:/app/mcps/healthcore-company-tools:ro
+    environment:
+      PYTHONPATH: /app:/app/services/api:/app/mcps/healthcore-company-tools
+      MCP_PORT: "8001"
+    depends_on:
+      api:
+        condition: service_started
     networks:
       - healthcore
 

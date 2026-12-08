@@ -16,8 +16,8 @@ COPY data/process/ /app/data/process/
 COPY data/eval/ /app/data/eval/
 COPY docs/company-knowledge-base/ /app/docs/company-knowledge-base/
 COPY docs/telemetry/ /app/docs/telemetry/
-COPY packages/incidents-analysis/ /app/packages/incidents-analysis/
 COPY mcps/ /app/mcps/
+COPY packages/incidents-analysis/ /app/packages/incidents-analysis/
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app:/app/services/api

@@ -55,12 +55,16 @@ def test_no_context_routes_to_honest_answer(monkeypatch):
     monkeypatch.setattr(
         agent_graph,
         "generate_answer",
+        lambda question, context: called.update(
+            generate=True) or "should not generate",
         lambda question, context: called.update(generate=True) or "should not generate",
     )
 
     result = agent_graph.run_agent_graph("What is an unknown policy?")
 
     assert "don't have enough HealthCore knowledge" in result["answer"]
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "retrieve", "no_context"]
     assert [event["node"] for event in result["trace"]] == ["receive", "route_intent", "retrieve", "no_context"]
     assert called["generate"] is False
 
@@ -82,6 +86,8 @@ def test_grounded_answer_trace_reuses_separate_rag_steps(monkeypatch):
     result = agent_graph.run_agent_graph("Are Medicare patients charged a no-show fee?")
 
     assert "not charged a no-show fee" in result["answer"]
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "retrieve", "generate"]
     assert [event["node"] for event in result["trace"]] == ["receive", "route_intent", "retrieve", "generate"]
     assert [call[0] for call in calls] == ["retrieve", "generate"]
     assert agent_graph.get_agent_trace(result["run_id"])["run_id"] == result["run_id"]
@@ -166,6 +172,116 @@ def test_missing_ticket_uses_honest_fallback(monkeypatch):
 
     assert "couldn't confirm" in result["answer"]
     assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "retrieve", "generate"]
+
+
+def test_ticket_question_routes_only_to_mcp_tool(monkeypatch):
+    calls = {"retrieve": False, "ticket": False}
+    monkeypatch.setattr(agent_graph, "retrieve",
+                        lambda _: calls.update(retrieve=True) or [])
+
+    def ticket_lookup(name, arguments):
+        calls["ticket"] = True
+        return {
+            "ticket_id": arguments["incident_id"],
+            "found": True,
+            "status": "open",
+            "category": "referral_issue",
+            "branch": "austin_north",
+        }
+
+    monkeypatch.setattr(agent_graph, "call_mcp_tool", ticket_lookup)
+
+    result = agent_graph.run_agent_graph("What is the status of ticket 482?")
+
+    assert calls["ticket"] is True
+    assert calls["retrieve"] is False
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "lookup_ticket", "synthesize_answer",
+    ]
+
+
+def test_policy_question_routes_only_to_rag(monkeypatch):
+    calls = {"retrieve": False, "ticket": False}
+
+    def retrieve(_question):
+        calls["retrieve"] = True
+        return [{"source_document": "appointment-policy", "text": "No charge more than 24 hours in advance."}]
+
+    monkeypatch.setattr(agent_graph, "retrieve", retrieve)
+    monkeypatch.setattr(agent_graph, "call_mcp_tool",
+                        lambda name, arguments: calls.update(ticket=True))
+    monkeypatch.setattr(agent_graph, "generate_answer", lambda question,
+                        context: "No charge more than 24 hours in advance.")
+
+    result = agent_graph.run_agent_graph(
+        "What is the cancellation fee policy?")
+
+    assert calls["retrieve"] is True
+    assert calls["ticket"] is False
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "retrieve", "generate",
+    ]
+
+
+def test_combined_ticket_and_policy_uses_both_sources(monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent_graph, "retrieve", lambda question: calls.append("retrieve") or [
+        {"source_document": "policy", "text": "Check policy details."}])
+    monkeypatch.setattr(agent_graph, "call_mcp_tool", lambda name, arguments: calls.append((name, arguments)) or {
+        "ticket_id": 31, "status": "open", "category": "referral", "branch": "north", "found": True})
+    monkeypatch.setattr(agent_graph, "generate_answer", lambda question, context: calls.append(("generate", context)) or "Grounded combined answer")
+
+    result = agent_graph.run_agent_graph("What is the policy for ticket 31?")
+
+    assert result["answer"] == "Grounded combined answer"
+    assert calls[0] == "retrieve"
+    assert calls[1][0] == "incident_lookup"
+    assert calls[-1][0] == "generate"
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "retrieve", "lookup_ticket", "synthesize_answer",
+    ]
+
+
+def test_incident_status_uses_mcp_migration_client(monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent_graph, "call_mcp_tool", lambda name, arguments: calls.append((name, arguments)) or {
+        "id": 42, "status": "open"})
+    monkeypatch.setattr(agent_graph, "retrieve", lambda _: pytest.fail("status lookup should not use RAG"))
+
+    result = agent_graph.run_agent_graph("What is the status of incident 42?")
+
+    assert result["answer"] == "Incident 42 is currently open."
+    assert calls == [("incident_lookup", {"incident_id": 42})]
+
+
+def test_inventory_tool_error_returns_safe_fallback(monkeypatch):
+    monkeypatch.setattr(agent_graph, "call_mcp_tool", lambda *_: {"error": "service_error", "message": "private backend detail"})
+
+    result = agent_graph.run_agent_graph("How much stock for supply gloves?")
+
+    assert "couldn't confirm" in result["answer"]
+    assert "private backend" not in result["answer"]
+    assert result["trace"][-1]["node"] == "tool_failure"
+
+
+def test_missing_ticket_uses_honest_fallback(monkeypatch):
+    monkeypatch.setattr(
+        agent_graph,
+        "call_mcp_tool",
+        lambda name, arguments: {
+            "error": "not_found",
+            "ticket_id": arguments["incident_id"],
+        },
+    )
+
+    result = agent_graph.run_agent_graph(
+        "What is the status of ticket 999999?")
+
+    assert "couldn't confirm" in result["answer"]
+    assert [event["node"] for event in result["trace"]] == [
+        "receive", "route_intent", "lookup_ticket", "tool_failure",
+    ]
         "receive", "route_intent", "lookup_ticket", "tool_failure",
     ]
 
