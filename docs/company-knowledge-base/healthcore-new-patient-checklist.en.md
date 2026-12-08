@@ -14,7 +14,6 @@ appointment:
    country.
 
 Documents the patient should bring on the day of the appointment:
-
 - A valid ID document.
 - Insurance card (if applicable).
 - List of current medications, if warranted by the reason for the visit.

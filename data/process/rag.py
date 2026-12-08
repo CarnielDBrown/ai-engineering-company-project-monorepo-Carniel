@@ -8,8 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-CORPUS_DIR = Path(__file__).resolve(
-).parents[2] / "docs" / "company-knowledge-base"
+CORPUS_DIR = Path(__file__).resolve().parents[2] / "docs" / "company-knowledge-base"
 COLLECTION_NAME = "healthcore_knowledge"
 SOURCE_IDS = {
     "healthcore-insurance-coverage.en.md": "insurance-coverage",
@@ -26,8 +25,7 @@ class RAGConfigurationError(RuntimeError):
 def _required_setting(name: str) -> str:
     value = os.getenv(name, "").strip()
     if not value:
-        raise RAGConfigurationError(
-            f"{name} is required for the knowledge base")
+        raise RAGConfigurationError(f"{name} is required for the knowledge base")
     return value
 
 
@@ -49,8 +47,7 @@ def embed(text: str) -> list[float]:
     )
     vector = [float(value) for value in response.data[0].embedding]
     if not vector:
-        raise RAGConfigurationError(
-            "The embedding model returned an empty vector")
+        raise RAGConfigurationError("The embedding model returned an empty vector")
     return vector
 
 
@@ -85,7 +82,7 @@ def _semantic_units(markdown: str) -> list[tuple[str, str]]:
             flush()
             section = heading.group(1).strip()
             continue
-        if line.endswith(":") and not line.startswith(("-", "*")):
+        if line.endswith(":") and not line.startswith(("-", "*")) and not buffer:
             flush()
             section = line[:-1].strip()
             continue
@@ -110,12 +107,10 @@ def _load_chunks(corpus_dir: Path = CORPUS_DIR) -> list[dict[str, object]]:
     for filename, source_document in SOURCE_IDS.items():
         path = corpus_dir / filename
         if not path.is_file():
-            raise FileNotFoundError(
-                f"Required knowledge document is missing: {path}")
+            raise FileNotFoundError(f"Required knowledge document is missing: {path}")
         units = _semantic_units(path.read_text(encoding="utf-8"))
         if len(units) < 3:
-            raise ValueError(
-                f"{filename} must produce at least three semantic chunks")
+            raise ValueError(f"{filename} must produce at least three semantic chunks")
         for chunk_index, (section, body) in enumerate(units):
             chunks.append({
                 "company": "healthcore",
@@ -146,13 +141,11 @@ def setup(
         client.delete_collection(collection_name)
     client.create_collection(
         collection_name=collection_name,
-        vectors_config=VectorParams(
-            size=dimensions.pop(), distance=Distance.COSINE),
+        vectors_config=VectorParams(size=dimensions.pop(), distance=Distance.COSINE),
     )
     points = [
         PointStruct(
-            id=str(
-                uuid5(NAMESPACE_URL, f"{chunk['source_document']}:{chunk['chunk_index']}")),
+            id=str(uuid5(NAMESPACE_URL, f"{chunk['source_document']}:{chunk['chunk_index']}")),
             vector=vector,
             payload=chunk,
         )

@@ -4,8 +4,7 @@ from conftest import auth_headers, login, register
 
 
 def test_knowledge_endpoint_returns_only_generated_answer(client, monkeypatch):
-    monkeypatch.setattr(knowledge, "query_rag",
-                        lambda question: "Generated answer.")
+    monkeypatch.setattr(knowledge, "query_rag", lambda question: "Generated answer.")
     user = register(client)
     headers = auth_headers(login(client))
 

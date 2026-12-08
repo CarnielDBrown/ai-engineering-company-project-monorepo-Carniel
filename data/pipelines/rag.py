@@ -15,7 +15,7 @@ from data.process.rag import (
     setup,
 )
 
-DEFAULT_MIN_SCORE = 0.35
+DEFAULT_MIN_SCORE = 0.30
 
 
 @lru_cache(maxsize=4)
@@ -29,14 +29,18 @@ def retrieve(
     query: str,
     *,
     k: int = 5,
-    min_score: float = DEFAULT_MIN_SCORE,
+    min_score: float | None = None,
 ) -> list[dict[str, Any]]:
     """Return only payloads whose Qdrant cosine score clears the configured floor."""
     if k < 1:
         raise ValueError("k must be at least 1")
+    if min_score is None:
+        try:
+            min_score = float(os.getenv("RAG_MIN_SCORE", str(DEFAULT_MIN_SCORE)))
+        except ValueError as exc:
+            raise RAGConfigurationError("RAG_MIN_SCORE must be a number") from exc
     if not -1 <= min_score <= 1:
-        raise ValueError(
-            "min_score must be between -1 and 1 for cosine similarity")
+        raise ValueError("min_score must be between -1 and 1 for cosine similarity")
     response = _qdrant_client().query_points(
         collection_name=COLLECTION_NAME,
         query=embed(query),
@@ -90,8 +94,7 @@ def generate_answer(question: str, context: list[dict[str, Any]]) -> str:
     )
     answer = response.choices[0].message.content
     if not answer or not answer.strip():
-        raise RAGConfigurationError(
-            "The generation model returned an empty answer")
+        raise RAGConfigurationError("The generation model returned an empty answer")
     return answer.strip()
 
 

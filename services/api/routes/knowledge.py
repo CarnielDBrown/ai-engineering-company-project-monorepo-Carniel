@@ -1,7 +1,5 @@
 """Authenticated endpoint for coordinator-facing policy answers."""
 
-from data.pipelines.rag import query as query_rag
-from auth.dependencies import get_current_user
 import logging
 import sys
 from pathlib import Path
@@ -13,6 +11,8 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from auth.dependencies import get_current_user
+from data.pipelines.rag import query as query_rag
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
@@ -42,8 +42,7 @@ def ask_knowledge_base(
     try:
         answer = query_rag(payload.question)
     except Exception as error:
-        logger.warning("Knowledge query unavailable (%s)",
-                       type(error).__name__)
+        logger.warning("Knowledge query unavailable (%s)", type(error).__name__)
         raise HTTPException(
             status_code=503,
             detail="The knowledge service is temporarily unavailable.",
