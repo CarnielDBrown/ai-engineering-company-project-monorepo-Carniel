@@ -12,12 +12,13 @@ This agent wraps the existing HealthCore RAG pipeline in an explicit LangGraph s
 
 ## Graph
 
-The graph uses a minimal `AgentState` containing `question`, `context`, `answer`, `error`, and `trace` only. It does not store full conversation history.
+The graph uses a minimal `AgentState` containing `question`, `context`, `answer`, `error`, and `trace` only. It does not store full conversation history. A question containing an explicit incident or ticket ID routes to the read-only `manage_incident_ticket` MCP operation; other questions retain the existing RAG routing.
 
 ```text
 START -> receive -> retrieve -> generate -> END
                   |             |
                   |             -> no_context -> END
+                  -> mcp_incident -> END
                   -> error -> END
 ```
 
@@ -30,6 +31,8 @@ The compiled graph is created at module load and uses `MemorySaver` checkpointin
 - Neither endpoint exposes raw stack traces. Graph failures return a generic 503 message.
 
 Both routes require the existing bearer-token authentication dependency.
+
+The MCP incident branch uses `MCP_AGENT_URL` (the server's `/mcp` endpoint) and a separate, least-privilege OIDC access token from `MCP_AGENT_ACCESS_TOKEN`. Configure the token with `incidents:read` only; the user's HealthCore API bearer token is not forwarded to MCP. Without either setting, the branch returns a safe unavailable response. No direct Incidents Manager HTTP path is present in the agent.
 
 ## Safety
 

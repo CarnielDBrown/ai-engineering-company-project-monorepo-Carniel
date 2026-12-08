@@ -36,3 +36,4 @@ jobs:
         uses: astral-sh/setup-uv@v6
       - name: Run forecast and evaluation tests
         run: uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast.py tests/pipelines/test_sales_forecast_evaluation.py
+        run: uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast.py tests/pipelines/test_sales_forecast_evaluation.py
