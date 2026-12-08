@@ -96,8 +96,11 @@ export default function RfpIntakePage() {
         const nextTickets = await getRfpTickets();
         if (!active) return;
         setTickets(nextTickets);
+        const requestedTicketId = new URLSearchParams(window.location.search).get("ticket");
         setSelectedTicketId((current) =>
-          current && nextTickets.some((ticket) => ticket.ticket_id === current)
+          requestedTicketId && nextTickets.some((ticket) => ticket.ticket_id === requestedTicketId)
+            ? requestedTicketId
+            : current && nextTickets.some((ticket) => ticket.ticket_id === current)
             ? current
             : current || nextTickets[0]?.ticket_id || "",
         );

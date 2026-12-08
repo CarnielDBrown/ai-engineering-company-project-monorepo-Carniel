@@ -222,6 +222,50 @@ def test_review_flags_are_owner_scoped_and_exclude_source_details(
     assert str(flagged_id) not in caplog.text
 
 
+def test_review_flags_include_assigned_human_review_and_intake_compliance_blocks(
+    client, rfp_engine
+):
+    register(client, "clinical-owner@example.com", name="Dr. Marcus Reid")
+    clinical_headers = auth_headers(
+        login(client, "clinical-owner@example.com"))
+    register(client, "compliance-owner@example.com", name="Claire Whitfield")
+    compliance_headers = auth_headers(
+        login(client, "compliance-owner@example.com"))
+
+    review_id = uuid4()
+    phi_id = uuid4()
+    with Session(rfp_engine) as session:
+        session.add(RfpTicket(
+            ticket_id=review_id, created_by_uuid=uuid4(),
+            raw_pdf_path="/private/review.pdf", status="needs_human_review",
+        ))
+        session.add(RfpDepartmentSection(
+            ticket_id=review_id, department_id="clinical",
+            owner_name="Dr. Marcus Reid", key_aspects=[], open_questions=[],
+            draft_content="Safe draft awaiting clinical owner review.",
+            needs_human_review=True,
+        ))
+        session.add(RfpTicket(
+            ticket_id=phi_id, created_by_uuid=uuid4(),
+            raw_pdf_path="/private/blocked.pdf", status="discarded",
+            reason_code="phi_detected", phi_detected=True,
+            compliance_review_required=True,
+        ))
+        session.commit()
+
+    clinical_flags = client.get(
+        "/rfp-intake/review-flags", headers=clinical_headers)
+    assert clinical_flags.status_code == 200
+    assert [item["ticket_id"]
+            for item in clinical_flags.json()] == [str(review_id)]
+
+    compliance_flags = client.get(
+        "/rfp-intake/review-flags", headers=compliance_headers)
+    assert compliance_flags.status_code == 200
+    assert [item["ticket_id"]
+            for item in compliance_flags.json()] == [str(phi_id)]
+
+
 def test_admin_review_flags_are_paginated(client, rfp_engine, admin_headers):
     with Session(rfp_engine) as session:
         for _ in range(2):

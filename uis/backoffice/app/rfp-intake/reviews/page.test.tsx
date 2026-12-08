@@ -26,6 +26,8 @@ describe("RFP review flags", () => {
 
     expect(await screen.findByText("8b7b9d1c-4496-4d4a-aa65-cc0be421328a")).toBeTruthy();
     expect(mockedAuthFetch).toHaveBeenCalledWith("/rfp-intake/review-flags?limit=51&offset=0");
+    expect(screen.getByRole("link", { name: "8b7b9d1c-4496-4d4a-aa65-cc0be421328a" }).getAttribute("href"))
+      .toBe("/rfp-intake?ticket=8b7b9d1c-4496-4d4a-aa65-cc0be421328a");
     expect(screen.queryByText(/patient name|diagnosis/i)).toBeNull();
   });
 

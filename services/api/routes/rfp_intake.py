@@ -18,6 +18,7 @@ from sqlmodel import Session, select
 
 from auth.dependencies import get_current_user
 from auth.settings import get_jwt_settings
+import database
 from database import get_db
 from models import (
     RfpDepartmentCheckpoint, RfpDepartmentSection, RfpFinalDocument,
@@ -219,9 +220,15 @@ def _can_access_ticket(session: Session, ticket: RfpTicket, current_user: dict) 
     """Ticket owner, admin, or a department's recorded named approver may read it."""
     if current_user.get("role") == "admin" or str(ticket.created_by_uuid) == str(current_user.get("user_uuid")):
         return True
-    if not current_user.get("name"):
+    actor_name = current_user.get("name")
+    if not actor_name:
+        profile = database.get_profile_by_user_id(int(current_user["id"]))
+        actor_name = profile.get("name") if profile else None
+    if actor_name in {"Claire Whitfield", "Carniel Brown"} and ticket.compliance_review_required:
+        return True
+    if not actor_name:
         return False
-    if current_user["name"] == "Carniel Brown":
+    if actor_name == "Carniel Brown":
         from data.pipelines.rfp_intake.approval import APPROVERS
         return session.exec(select(RfpDepartmentSection.id).where(
             RfpDepartmentSection.ticket_id == ticket.ticket_id,
@@ -229,7 +236,7 @@ def _can_access_ticket(session: Session, ticket: RfpTicket, current_user: dict) 
         )).first() is not None
     return session.exec(select(RfpDepartmentSection.id).where(
         RfpDepartmentSection.ticket_id == ticket.ticket_id,
-        RfpDepartmentSection.owner_name == current_user["name"],
+        RfpDepartmentSection.owner_name == actor_name,
     )).first() is not None
 
 
@@ -283,20 +290,36 @@ def list_rfp_tickets(
     owner_uuid = UUID(str(current_user["user_uuid"]))
     owner_statement = select(RfpTicket).where(
         RfpTicket.created_by_uuid == owner_uuid)
-    if current_user.get("name"):
-        if current_user["name"] == "Carniel Brown":
+    actor_name = current_user.get("name")
+    if not actor_name:
+        profile = database.get_profile_by_user_id(int(current_user["id"]))
+        actor_name = profile.get("name") if profile else None
+    if actor_name:
+        if actor_name == "Carniel Brown":
             from data.pipelines.rfp_intake.approval import APPROVERS
             assigned_ids = select(RfpDepartmentSection.ticket_id).where(
                 RfpDepartmentSection.owner_name.in_(tuple(APPROVERS.values()))
             )
         else:
             assigned_ids = select(RfpDepartmentSection.ticket_id).where(
-                RfpDepartmentSection.owner_name == current_user["name"]
+                RfpDepartmentSection.owner_name == actor_name
             )
         owner_statement = select(RfpTicket).where(
             (RfpTicket.created_by_uuid == owner_uuid)
             | RfpTicket.ticket_id.in_(assigned_ids)
         )
+        if actor_name == "Claire Whitfield":
+            owner_statement = select(RfpTicket).where(
+                (RfpTicket.created_by_uuid == owner_uuid)
+                | RfpTicket.ticket_id.in_(assigned_ids)
+                | RfpTicket.compliance_review_required.is_(True)
+            )
+        elif actor_name == "Carniel Brown":
+            owner_statement = select(RfpTicket).where(
+                (RfpTicket.created_by_uuid == owner_uuid)
+                | RfpTicket.ticket_id.in_(assigned_ids)
+                | RfpTicket.compliance_review_required.is_(True)
+            )
     tickets = session.exec(
         owner_statement
         .order_by(RfpTicket.created_at.desc())
@@ -314,6 +337,10 @@ def list_review_flags(
 ) -> list[ReviewFlagView]:
     is_admin = current_user.get("role") == "admin"
     owner_uuid = UUID(str(current_user["user_uuid"]))
+    actor_name = current_user.get("name")
+    if not actor_name:
+        profile = database.get_profile_by_user_id(int(current_user["id"]))
+        actor_name = profile.get("name") if profile else None
     secret, _ = get_jwt_settings()
     actor = hmac.new(
         secret.encode("utf-8"),
@@ -325,11 +352,38 @@ def list_review_flags(
         "all" if is_admin else "owner",
         actor,
     )
+    # A review flag includes both intake-level compliance blocks and proposal
+    # sections explicitly sent for owner review. Keep the payload metadata-only.
+    needs_review = select(RfpDepartmentSection.ticket_id).where(
+        RfpDepartmentSection.needs_human_review.is_(True)
+    )
     statement = select(
         RfpTicket.ticket_id, RfpTicket.created_at, RfpTicket.updated_at
-    ).where(RfpTicket.compliance_review_required.is_(True))
+    ).where(
+        RfpTicket.compliance_review_required.is_(True)
+        | RfpTicket.ticket_id.in_(needs_review)
+        | (RfpTicket.status == "needs_human_review")
+    )
     if not is_admin:
-        statement = statement.where(RfpTicket.created_by_uuid == owner_uuid)
+        assigned_ids = None
+        visibility = RfpTicket.created_by_uuid == owner_uuid
+        if actor_name == "Carniel Brown":
+            from data.pipelines.rfp_intake.approval import APPROVERS
+            assigned_ids = select(RfpDepartmentSection.ticket_id).where(
+                RfpDepartmentSection.owner_name.in_(tuple(APPROVERS.values()))
+            )
+        elif actor_name:
+            assigned_ids = select(RfpDepartmentSection.ticket_id).where(
+                RfpDepartmentSection.owner_name == actor_name
+            )
+        if assigned_ids is not None:
+            visibility = visibility | RfpTicket.ticket_id.in_(assigned_ids)
+        # Intake-level PHI blocks have no generated department sections, so
+        # surface them directly to the named Compliance owner and delegate.
+        if actor_name in {"Claire Whitfield", "Carniel Brown"}:
+            visibility = visibility | RfpTicket.compliance_review_required.is_(
+                True)
+        statement = statement.where(visibility)
     rows = session.exec(
         statement.order_by(RfpTicket.updated_at.desc(), RfpTicket.ticket_id)
         .offset(offset)
@@ -492,6 +546,9 @@ def submit_department_approval(
             status_code=409, detail="Department approval section is unavailable.")
     approver = APPROVERS[department_id]
     actor_name = current_user.get("name")
+    if not actor_name:
+        profile = database.get_profile_by_user_id(int(current_user["id"]))
+        actor_name = profile.get("name") if profile else None
     if section.owner_name != approver or (
         actor_name != approver and actor_name not in APPROVAL_DELEGATES
     ):
@@ -580,7 +637,9 @@ def submit_department_approval(
                            "contains_phi": False},
             "feedback_for_generator": "Human revision submitted; original evaluation preserved.",
             "human_revision_submitted": True,
-            "iteration": checkpoint.iteration + 1,
+            # A missing SQL checkpoint is recovered below. Use the already
+            # resolved iteration so legacy records can submit revisions too.
+            "iteration": checkpoint_iteration + 1,
         }
         for value in values:
             if value["department_id"] == department_id:

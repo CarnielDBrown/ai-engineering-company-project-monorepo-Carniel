@@ -177,11 +177,9 @@ def test_approval_is_named_owner_scoped_and_final_requires_all_approvers(client,
                 RfpDepartmentCheckpoint.ticket_id == ticket_id,
                 RfpDepartmentCheckpoint.department_id == "compliance",
             )).first()
-            compliance_checkpoint.iteration = 1
-            # The setup above already completed Compliance's original graph.
-            # Model a separate open remediation round rather than attempting
-            # to resume a completed LangGraph thread.
-            compliance_checkpoint.thread_id = f"rfp-{ticket_id}:compliance-remediation"
+            # Model a legacy record whose SQL checkpoint row was lost. The
+            # approval route should rebuild an independent remediation thread.
+            session.delete(compliance_checkpoint)
             session.commit()
         remediation = client.post(
             f"/rfp-intake/tickets/{ticket_id}/departments/compliance/approval",
@@ -210,11 +208,12 @@ def test_approval_is_named_owner_scoped_and_final_requires_all_approvers(client,
                 RfpDepartmentCheckpoint.ticket_id == ticket_id,
                 RfpDepartmentCheckpoint.department_id == "clinical",
             )).first()
-            clinical_checkpoint.thread_id = f"rfp-{ticket_id}:clinical-review-round"
-            clinical_checkpoint.checkpoint_status = "interrupted"
+            # Revision approval must recover a missing checkpoint just like a
+            # regular approval does, rather than dereferencing None while
+            # recording the revised iteration.
+            session.delete(clinical_checkpoint)
             session.add(ticket)
             session.add(clinical)
-            session.add(clinical_checkpoint)
             session.commit()
 
         missing_revision = client.post(

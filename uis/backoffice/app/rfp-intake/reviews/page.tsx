@@ -48,7 +48,7 @@ export default function RfpReviewsPage() {
               <table className="supplier-table">
                 <thead><tr><th>Ticket reference</th><th>Flagged</th></tr></thead>
                 <tbody>{flags.slice(0, PAGE_SIZE).map((flag) => (
-                  <tr key={flag.ticket_id}><td><code>{flag.ticket_id}</code></td><td>{new Date(flag.updated_at).toLocaleString()}</td></tr>
+                  <tr key={flag.ticket_id}><td><Link href={`/rfp-intake?ticket=${encodeURIComponent(flag.ticket_id)}`}><code>{flag.ticket_id}</code></Link></td><td>{new Date(flag.updated_at).toLocaleString()}</td></tr>
                 ))}</tbody>
               </table>
             </div>
