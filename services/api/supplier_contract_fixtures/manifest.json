@@ -1,0 +1,113 @@
+{
+  "loaded_on": "2026-12-08",
+  "annual_us_cpi_percent": 2.9,
+  "gbp_to_usd": 1.27,
+  "suppliers": [
+    {
+      "id": "HC-S01",
+      "name": "MedSupply Partners",
+      "country": "USA",
+      "category": "clinical_consumables",
+      "currency": "USD",
+      "processes_patient_data": false
+    },
+    {
+      "id": "HC-S02",
+      "name": "CareSource Medical",
+      "country": "USA",
+      "category": "clinical_consumables",
+      "currency": "USD",
+      "processes_patient_data": false
+    },
+    {
+      "id": "HC-S03",
+      "name": "ClearPath Labs",
+      "country": "USA",
+      "category": "laboratory",
+      "currency": "USD",
+      "processes_patient_data": true
+    },
+    {
+      "id": "HC-S04",
+      "name": "Lone Star Diagnostics",
+      "country": "USA",
+      "category": "laboratory",
+      "currency": "USD",
+      "processes_patient_data": true
+    },
+    {
+      "id": "HC-S05",
+      "name": "BritMed Supplies",
+      "country": "UK",
+      "category": "clinical_consumables",
+      "currency": "GBP",
+      "processes_patient_data": false
+    },
+    {
+      "id": "HC-S06",
+      "name": "Thames Pathology",
+      "country": "UK",
+      "category": "laboratory",
+      "currency": "GBP",
+      "processes_patient_data": true
+    },
+    {
+      "id": "HC-S07",
+      "name": "LinguaCare Interpreting",
+      "country": "USA",
+      "category": "medical_interpreting",
+      "currency": "USD",
+      "processes_patient_data": true
+    }
+  ],
+  "contracts": [
+    {
+      "id": "CT-HC-01",
+      "supplier_id": "HC-S01",
+      "cap_type": "fixed",
+      "cap_percent": 5.0,
+      "exit_terms": "90 days' notice; no penalty",
+      "agreement": "not_applicable",
+      "annual_value": 537600,
+      "currency": "USD",
+      "expiry_date": "2027-06-06",
+      "notice_deadline": "2027-04-07"
+    },
+    {
+      "id": "CT-HC-02",
+      "supplier_id": "HC-S03",
+      "cap_type": "cpi",
+      "cap_percent": 2.9,
+      "exit_terms": "Early termination penalty: 2 months of average billing",
+      "agreement": "BAA signed and annexed",
+      "annual_value": 540000,
+      "currency": "USD",
+      "expiry_date": "2027-02-06",
+      "notice_deadline": "2026-12-23"
+    },
+    {
+      "id": "CT-HC-03",
+      "supplier_id": "HC-S06",
+      "cap_type": "fixed",
+      "cap_percent": 3.0,
+      "exit_terms": "90 days' notice; no penalty",
+      "agreement": "missing",
+      "annual_value": 121800,
+      "currency": "GBP",
+      "expiry_date": "2027-07-06",
+      "notice_deadline": "2027-04-07"
+    },
+    {
+      "id": "CT-HC-04",
+      "supplier_id": "HC-S07",
+      "cap_type": "fixed",
+      "cap_percent": 0.0,
+      "exit_terms": "No penalty",
+      "agreement": "BAA signed and annexed",
+      "annual_value": 210600,
+      "currency": "USD",
+      "expiry_date": "2027-01-05",
+      "notice_deadline": "2026-12-21"
+    }
+  ]
+}

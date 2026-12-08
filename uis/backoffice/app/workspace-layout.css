@@ -1,0 +1,114 @@
+/* Shared shell for authenticated pages that render the persistent sidebar. */
+.workspace-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: 100vh;
+}
+
+.app-shell > .sidebar,
+.workspace-shell > .sidebar {
+  flex: 0 0 236px;
+  align-self: flex-start;
+  height: 100vh;
+  min-height: 100vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.workspace-shell > .workspace-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0 42px 32px;
+}
+
+@media (max-width: 1050px) {
+  .app-shell > .sidebar,
+  .workspace-shell > .sidebar {
+    flex-basis: 210px;
+  }
+
+  .workspace-shell > .workspace-main {
+    padding-inline: 28px;
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell,
+  .workspace-shell {
+    display: block;
+  }
+
+  .app-shell > .sidebar,
+  .workspace-shell > .sidebar {
+    width: 100%;
+    height: auto;
+    min-height: auto;
+    position: static;
+    padding: 15px 16px;
+    overflow: visible;
+    overscroll-behavior: auto;
+    scrollbar-gutter: auto;
+  }
+
+  .app-shell .brand,
+  .workspace-shell .brand {
+    padding: 0 5px 15px;
+  }
+
+  .app-shell .sidebar-section,
+  .workspace-shell .sidebar-section {
+    display: block;
+    margin: 0 0 8px;
+  }
+
+  .app-shell .sidebar-label,
+  .workspace-shell .sidebar-label {
+    display: none;
+  }
+
+  .app-shell .side-nav,
+  .workspace-shell .side-nav {
+    display: flex;
+    gap: 5px;
+    overflow-x: auto;
+    padding: 2px 0 5px;
+  }
+
+  .app-shell .side-nav a,
+  .workspace-shell .side-nav a {
+    flex: none;
+    white-space: nowrap;
+    padding: 8px 9px;
+  }
+
+  .app-shell .sidebar-bottom,
+  .workspace-shell .sidebar-bottom {
+    display: block;
+  }
+
+  .app-shell .sidebar-bottom .compliance-note,
+  .app-shell .sidebar-bottom .sidebar-foot,
+  .workspace-shell .sidebar-bottom .compliance-note,
+  .workspace-shell .sidebar-bottom .sidebar-foot {
+    display: none;
+  }
+
+  .app-shell .sidebar-account,
+  .workspace-shell .sidebar-account {
+    justify-content: flex-end;
+    gap: 12px;
+    padding: 8px 5px;
+  }
+
+  .app-shell .sidebar-account a,
+  .app-shell .sidebar-account button,
+  .workspace-shell .sidebar-account a,
+  .workspace-shell .sidebar-account button {
+    white-space: nowrap;
+  }
+
+  .workspace-shell > .workspace-main {
+    padding: 0 16px 24px;
+  }
+}

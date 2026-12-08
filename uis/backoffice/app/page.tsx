@@ -1,5 +1,6 @@
 import { DashboardMetric } from "@/components/dashboard-metric";
 import { Sidebar } from "@/components/sidebar";
+import Link from "next/link";
 import { departments, mapPoints, priorities } from "@/lib/workspace-data";
 import { getDashboardMetrics } from "@/lib/milestone-two/dashboard-metrics";
 
@@ -13,7 +14,7 @@ export default function Overview() {
       <main className="main-content" id="overview">
         <header className="topbar">
           <div className="breadcrumb">
-            <span>HealthCore Digital</span>
+            <Link href="/">HealthCore Digital</Link>
             <span aria-hidden="true">/</span>
             <strong>Overview</strong>
           </div>

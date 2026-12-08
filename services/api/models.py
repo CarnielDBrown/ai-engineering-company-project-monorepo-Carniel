@@ -68,7 +68,9 @@ SupplierCountry = Literal["USA", "UK"]
 SupplierStatus = Literal["active", "suspended"]
 ComplianceAgreement = Literal["BAA", "DPA", "both"] | None
 
-VALID_CATEGORIES = (
+VALID_STATUSES = ["active", "suspended"]
+
+VALID_CATEGORIES = [
     "medical_supplies",
     "laboratory_services",
     "pharmaceutical",
@@ -79,13 +81,13 @@ VALID_CATEGORIES = (
     "patient_communication",
     "billing_and_coding_software",
     "training_platforms",
-)
+]
 
 
 class SupplierFields(BaseModel):
     """Fields shared by supplier create and response representations."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     name: str = Field(min_length=1)
     country: SupplierCountry

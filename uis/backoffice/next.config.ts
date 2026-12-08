@@ -36,6 +36,14 @@ const nextConfig: NextConfig = {
         destination: `${apiServerUrl}/suppliers/:path*`,
       },
       {
+        source: "/api/supplier-contracts/:path*",
+        destination: `${apiServerUrl}/supplier-contracts/:path*`,
+      },
+      {
+        source: "/api/supplier-contracts",
+        destination: `${apiServerUrl}/supplier-contracts`,
+      },
+      {
         source: "/api/inventory",
         destination: `${apiServerUrl}/inventory`,
       },
@@ -50,6 +58,10 @@ const nextConfig: NextConfig = {
       {
         source: "/api/knowledge/:path*",
         destination: `${apiServerUrl}/knowledge/:path*`,
+      },
+      {
+        source: "/api/reporting/:path*",
+        destination: `${apiServerUrl}/reporting/:path*`,
       },
       {
         source: "/api/rfp-intake/:path*",

@@ -32,7 +32,6 @@ services:
       - "8000:8000"
     volumes:
       - ./services/api:/app/services/api
-      - ./services/queue_tasks.py:/app/services/queue_tasks.py:ro
       - ./services/reporting:/app/services/reporting:ro
       - ./services/telemetry:/app/services/telemetry:ro
       - ./data/pipelines:/app/data/pipelines:ro
@@ -56,7 +55,6 @@ services:
       TELEMETRY_ENDPOINT: ${TELEMETRY_ENDPOINT:-}
       RAG_QDRANT_URL: ${RAG_QDRANT_URL:-http://qdrant:6333}
       RFP_CHECKPOINT_DB: /app/data/rfp-approval/checkpoints.sqlite3
-      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.30}
     depends_on:
       redis:
         condition: service_healthy
@@ -154,7 +152,6 @@ services:
       ]
     volumes:
       - ./services/api:/app/services/api
-      - ./services/queue_tasks.py:/app/services/queue_tasks.py:ro
       - ./services/reporting:/app/services/reporting:ro
       - ./data/pipelines:/app/data/pipelines:ro
       - ./data/eval:/app/data/eval

@@ -10,6 +10,7 @@ from .users import profiles_router, users_router
 from .knowledge import router as knowledge_router
 from .agent import router as agent_router
 from .rfp_intake import router as rfp_intake_router
+from .supplier_contracts import router as supplier_contracts_router
 
 __all__ = ["auth_router", "incidents_router", "incident_manager_router", "inventory_router",
-           "profiles_router", "suppliers_router", "telemetry_router", "reporting_router", "tasks_router", "users_router", "knowledge_router", "agent_router", "rfp_intake_router"]
+           "profiles_router", "suppliers_router", "telemetry_router", "reporting_router", "tasks_router", "users_router", "knowledge_router", "agent_router", "rfp_intake_router", "supplier_contracts_router"]

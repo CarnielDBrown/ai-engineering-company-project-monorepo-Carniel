@@ -54,6 +54,8 @@ describe("authenticated API requests", () => {
 
 describe("API error messages", () => {
   it("allows only known safe API details", () => {
+    expect(apiError({ detail: "Not authenticated" }, "Fallback")).toBe("Not authenticated");
+    expect(apiError({ detail: "Could not validate credentials" }, "Fallback")).toBe("Could not validate credentials");
     expect(apiError({ detail: "Incorrect email or password" }, "Fallback")).toBe(
       "Incorrect email or password",
     );

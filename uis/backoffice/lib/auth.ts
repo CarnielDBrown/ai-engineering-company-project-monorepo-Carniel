@@ -15,6 +15,8 @@ export class ApiRequestError extends Error {
 }
 
 const SAFE_API_MESSAGES = new Set([
+  "Not authenticated",
+  "Could not validate credentials",
   "Incorrect email or password",
   "Current password is incorrect",
   "Invalid or expired reset token",
@@ -113,7 +115,8 @@ export async function authFetch(path: string, options: RequestInit = {}): Promis
   }
   if (response.status === 401) {
     clearToken();
-    window.location.replace("/login");
+    const requestedPath = `${window.location.pathname}${window.location.search}`;
+    window.location.replace(`/login?next=${encodeURIComponent(requestedPath)}`);
   }
   return response;
 }

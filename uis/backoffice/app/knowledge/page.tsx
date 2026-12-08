@@ -3,7 +3,10 @@
 import { FormEvent, useState } from "react";
 import { Sidebar } from "@/components/sidebar";
 import { ApiRequestError, authFetch, readApiResponse } from "@/lib/auth";
+import Link from "next/link";
+import "../workspace-layout.css";
 import "./knowledge.css";
+import "../operations.css";
 
 type KnowledgeResponse = { answer: string };
 
@@ -50,13 +53,14 @@ export default function KnowledgePage() {
     <div className="workspace-shell">
       <Sidebar />
       <main className="workspace-main knowledge-page">
-        <header className="operations-header knowledge-header">
-          <div>
-            <p className="operations-kicker">Patient experience</p>
-            <h1>Policy assistant</h1>
-            <p>Clear answers for clinic coordinators, grounded in HealthCore policy.</p>
-          </div>
+        <header className="topbar knowledge-topbar">
+          <div className="breadcrumb"><Link href="/">HealthCore Digital</Link><span aria-hidden="true">/</span><strong>Policy assistant</strong></div>
+          <div className="topbar-actions"><span className="status-dot"><i></i>Policy knowledge base</span></div>
         </header>
+
+        <section className="welcome-section">
+          <div><p className="eyebrow">Patient experience</p><h1>Policy assistant.</h1><p className="welcome-copy">Clear answers for clinic coordinators, grounded in HealthCore policy.</p></div>
+        </section>
 
         <div className="knowledge-layout">
           <section className="knowledge-question" aria-labelledby="knowledge-question-title">

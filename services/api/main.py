@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 import logging
 import time
 
-from routes import auth_router, incidents_router, incident_manager_router, inventory_router, profiles_router, suppliers_router, telemetry_router, reporting_router, tasks_router, users_router, knowledge_router, agent_router, rfp_intake_router
+from routes import auth_router, incidents_router, incident_manager_router, inventory_router, profiles_router, suppliers_router, telemetry_router, reporting_router, tasks_router, users_router, knowledge_router, agent_router, rfp_intake_router, supplier_contracts_router
 from routes.seed import seed_suppliers
 
 
@@ -69,3 +69,4 @@ app.include_router(profiles_router)
 app.include_router(knowledge_router)
 app.include_router(agent_router)
 app.include_router(rfp_intake_router)
+app.include_router(supplier_contracts_router)

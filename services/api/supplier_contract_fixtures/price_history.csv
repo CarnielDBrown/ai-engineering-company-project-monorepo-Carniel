@@ -1,0 +1,85 @@
+supplier_id,product,unit,currency,month,unit_price,monthly_volume
+HC-S01,Disposable consultation kit,kit,USD,2026-01,3.2046,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-02,3.2158,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-03,3.2197,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-04,3.2271,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-05,3.1804,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-06,3.2095,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-07,3.1777,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-08,3.1756,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-09,3.1707,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-10,3.2300,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-11,3.2000,14000
+HC-S01,Disposable consultation kit,kit,USD,2026-12,3.3440,14000
+HC-S02,Disposable consultation kit,kit,USD,2026-01,3.0553,0
+HC-S02,Disposable consultation kit,kit,USD,2026-02,3.0754,0
+HC-S02,Disposable consultation kit,kit,USD,2026-03,3.0689,0
+HC-S02,Disposable consultation kit,kit,USD,2026-04,3.0341,0
+HC-S02,Disposable consultation kit,kit,USD,2026-05,3.0227,0
+HC-S02,Disposable consultation kit,kit,USD,2026-06,3.0405,0
+HC-S02,Disposable consultation kit,kit,USD,2026-07,3.0704,0
+HC-S02,Disposable consultation kit,kit,USD,2026-08,3.0600,0
+HC-S02,Disposable consultation kit,kit,USD,2026-09,3.0504,0
+HC-S02,Disposable consultation kit,kit,USD,2026-10,3.0341,0
+HC-S02,Disposable consultation kit,kit,USD,2026-11,3.0500,0
+HC-S02,Disposable consultation kit,kit,USD,2026-12,3.0500,0
+HC-S03,Basic metabolic panel,test,USD,2026-01,17.8307,2500
+HC-S03,Basic metabolic panel,test,USD,2026-02,18.1365,2500
+HC-S03,Basic metabolic panel,test,USD,2026-03,18.0928,2500
+HC-S03,Basic metabolic panel,test,USD,2026-04,17.8770,2500
+HC-S03,Basic metabolic panel,test,USD,2026-05,18.0969,2500
+HC-S03,Basic metabolic panel,test,USD,2026-06,17.9574,2500
+HC-S03,Basic metabolic panel,test,USD,2026-07,18.0642,2500
+HC-S03,Basic metabolic panel,test,USD,2026-08,18.0158,2500
+HC-S03,Basic metabolic panel,test,USD,2026-09,18.0506,2500
+HC-S03,Basic metabolic panel,test,USD,2026-10,18.0428,2500
+HC-S03,Basic metabolic panel,test,USD,2026-11,18.0000,2500
+HC-S03,Basic metabolic panel,test,USD,2026-12,19.2600,2500
+HC-S04,Basic metabolic panel,test,USD,2026-01,17.2187,0
+HC-S04,Basic metabolic panel,test,USD,2026-02,17.1127,0
+HC-S04,Basic metabolic panel,test,USD,2026-03,17.0482,0
+HC-S04,Basic metabolic panel,test,USD,2026-04,17.1719,0
+HC-S04,Basic metabolic panel,test,USD,2026-05,17.0709,0
+HC-S04,Basic metabolic panel,test,USD,2026-06,17.2452,0
+HC-S04,Basic metabolic panel,test,USD,2026-07,17.3480,0
+HC-S04,Basic metabolic panel,test,USD,2026-08,17.1395,0
+HC-S04,Basic metabolic panel,test,USD,2026-09,17.0766,0
+HC-S04,Basic metabolic panel,test,USD,2026-10,17.3289,0
+HC-S04,Basic metabolic panel,test,USD,2026-11,17.2000,0
+HC-S04,Basic metabolic panel,test,USD,2026-12,17.2000,0
+HC-S05,Disposable consultation kit,kit,GBP,2026-01,2.6840,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-02,2.7055,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-03,2.7145,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-04,2.7196,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-05,2.6775,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-06,2.7096,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-07,2.6916,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-08,2.7046,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-09,2.6978,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-10,2.7118,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-11,2.7000,3500
+HC-S05,Disposable consultation kit,kit,GBP,2026-12,2.7000,3500
+HC-S06,Basic metabolic panel,test,GBP,2026-01,14.5050,700
+HC-S06,Basic metabolic panel,test,GBP,2026-02,14.5108,700
+HC-S06,Basic metabolic panel,test,GBP,2026-03,14.5929,700
+HC-S06,Basic metabolic panel,test,GBP,2026-04,14.3880,700
+HC-S06,Basic metabolic panel,test,GBP,2026-05,14.4028,700
+HC-S06,Basic metabolic panel,test,GBP,2026-06,14.3874,700
+HC-S06,Basic metabolic panel,test,GBP,2026-07,14.5830,700
+HC-S06,Basic metabolic panel,test,GBP,2026-08,14.5608,700
+HC-S06,Basic metabolic panel,test,GBP,2026-09,14.6284,700
+HC-S06,Basic metabolic panel,test,GBP,2026-10,14.4935,700
+HC-S06,Basic metabolic panel,test,GBP,2026-11,14.5000,700
+HC-S06,Basic metabolic panel,test,GBP,2026-12,14.7900,700
+HC-S07,Medical interpreting,minute,USD,2026-01,1.9538,9000
+HC-S07,Medical interpreting,minute,USD,2026-02,1.9362,9000
+HC-S07,Medical interpreting,minute,USD,2026-03,1.9691,9000
+HC-S07,Medical interpreting,minute,USD,2026-04,1.9636,9000
+HC-S07,Medical interpreting,minute,USD,2026-05,1.9612,9000
+HC-S07,Medical interpreting,minute,USD,2026-06,1.9595,9000
+HC-S07,Medical interpreting,minute,USD,2026-07,1.9503,9000
+HC-S07,Medical interpreting,minute,USD,2026-08,1.9345,9000
+HC-S07,Medical interpreting,minute,USD,2026-09,1.9475,9000
+HC-S07,Medical interpreting,minute,USD,2026-10,1.9556,9000
+HC-S07,Medical interpreting,minute,USD,2026-11,1.9500,9000
+HC-S07,Medical interpreting,minute,USD,2026-12,1.9500,9000

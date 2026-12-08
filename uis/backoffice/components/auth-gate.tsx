@@ -32,7 +32,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (isPublicPath) return;
     if (!getToken()) {
       track("session_expired", { route_category: pathnameCategory(pathname) });
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/login?reason=sign-in-required&next=${encodeURIComponent(pathname)}`);
       return;
     }
     queueMicrotask(() => setReady(true));
@@ -42,6 +42,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // Render sign-in and account recovery pages immediately, including before
   // client hydration completes. These routes must remain reachable without a token.
   if (isPublicPath) return children;
-  if (!ready) return null;
+  if (!ready) {
+    return (
+      <main className="auth-page" role="status">
+        <section className="auth-panel">
+          <p className="eyebrow">HealthCore Digital</p>
+          <p>Checking your workspace session…</p>
+        </section>
+      </main>
+    );
+  }
   return children;
 }
