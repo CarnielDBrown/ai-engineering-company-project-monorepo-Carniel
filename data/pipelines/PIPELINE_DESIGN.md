@@ -153,6 +153,13 @@ Relevant states:
 - `Completed`: extraction, transformation, and transactional load all succeeded.
 - `Failed`: a task raises after a safe redacted error is logged.
 
+### Subflows
+
+1. `extract_monthly_clinic_supply_telemetry_subflow(window_start, window_end)` — executes the source extraction task and returns only mandatory supply telemetry events.
+2. `transform_monthly_clinic_supply_kpis_subflow(rows, window_start, window_end)` — executes KPI transformation and returns clinic-month rollup records.
+3. `load_monthly_clinic_supply_rollup_subflow(run_id, rows)` — executes the transactional upsert and returns the number of KPI rows loaded.
+4. `save_monthly_clinic_supply_evaluation_subflow(run_id, rows)` — writes an optional local evaluation snapshot and does not block reporting load success.
+
 ### Tasks
 
 1. `register_reporting_run_task(run_id, window_start, window_end, trigger_type)` — starts the execution log and establishes the window lock.
@@ -169,6 +176,16 @@ A backfill flow may reuse the extract, transform, and load tasks with an explici
 - `PostgreSQL credentials block` — separates credentials from flow source and CI configuration.
 - `Schedule configuration block` — stores the monthly UTC cadence and the first-working-day execution policy.
 - `Notifications block` — sends Failed-state alerts without including source rows or PHI.
+
+## CLI and Schedule
+
+Run the implementation directly with:
+
+```bash
+REPORT_MONTH_START=2026-12-01 python data/pipelines/pipeline.py
+```
+
+The business reporting cycle is monthly; schedule the flow with a first-calendar-day window and UTC bounds in Prefect, with manual triggers supported by `POST /reporting/pipeline-runs`.
 
 ## Reporting Endpoints
 
