@@ -3,7 +3,6 @@
 HealthCore accepts different coverage types depending on the country:
 
 United States (Texas, Florida, Georgia):
-
 - Accepted commercial insurance: Blue Cross Blue Shield, Aetna, Cigna,
   UnitedHealthcare.
 - Medicare: accepted at all US clinics.
@@ -13,7 +12,6 @@ United States (Texas, Florida, Georgia):
   paid the same day as the visit.
 
 United Kingdom (London and Manchester):
-
 - HealthCore has a limited NHS contract for a reduced number of monthly
   appointments per clinic (a quota, not unlimited).
 - Most UK patients pay privately or through private insurance (Bupa, AXA

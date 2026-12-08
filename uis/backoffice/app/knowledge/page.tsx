@@ -38,11 +38,9 @@ export default function KnowledgePage() {
       );
       setAnswer(result.answer);
     } catch (cause) {
-      setError(
-        cause instanceof ApiRequestError
-          ? cause.message
-          : "Unable to get a policy answer. Check your connection and try again.",
-      );
+      setError(cause instanceof ApiRequestError
+        ? cause.message
+        : "Unable to get a policy answer. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -56,18 +54,12 @@ export default function KnowledgePage() {
           <div>
             <p className="operations-kicker">Patient experience</p>
             <h1>Policy assistant</h1>
-            <p>
-              Clear answers for clinic coordinators, grounded in HealthCore
-              policy.
-            </p>
+            <p>Clear answers for clinic coordinators, grounded in HealthCore policy.</p>
           </div>
         </header>
 
         <div className="knowledge-layout">
-          <section
-            className="knowledge-question"
-            aria-labelledby="knowledge-question-title"
-          >
+          <section className="knowledge-question" aria-labelledby="knowledge-question-title">
             <h2 id="knowledge-question-title">Ask a policy question</h2>
             <form onSubmit={submitQuestion}>
               <label htmlFor="knowledge-question">Question</label>
@@ -81,8 +73,7 @@ export default function KnowledgePage() {
                 placeholder="Ask about coverage, appointments, referrals, or first visits"
               />
               <p className="knowledge-privacy">
-                Use policy questions only. Do not enter patient names or other
-                identifying details.
+                Use policy questions only. Do not enter patient names or other identifying details.
               </p>
               <button type="submit" disabled={loading || !question.trim()}>
                 {loading ? "Searching policies..." : "Get answer"}
@@ -92,29 +83,17 @@ export default function KnowledgePage() {
             <div className="knowledge-examples">
               <h3>Common questions</h3>
               {exampleQuestions.map((example) => (
-                <button
-                  key={example}
-                  type="button"
-                  onClick={() => setQuestion(example)}
-                >
+                <button key={example} type="button" onClick={() => setQuestion(example)}>
                   {example}
                 </button>
               ))}
             </div>
           </section>
 
-          <section
-            className="knowledge-response"
-            aria-labelledby="knowledge-response-title"
-            aria-live="polite"
-          >
+          <section className="knowledge-response" aria-labelledby="knowledge-response-title" aria-live="polite">
             <h2 id="knowledge-response-title">Answer</h2>
             {loading && <p role="status">Checking the policy documents...</p>}
-            {error && (
-              <p className="knowledge-error" role="alert">
-                {error}
-              </p>
-            )}
+            {error && <p className="knowledge-error" role="alert">{error}</p>}
             {answer && <p className="knowledge-answer">{answer}</p>}
             {!loading && !error && !answer && (
               <p className="knowledge-empty">Your answer will appear here.</p>
