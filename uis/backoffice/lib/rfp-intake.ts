@@ -6,7 +6,9 @@ export type RfpTicketStatus =
   | "intake_complete"
   | "drafting"
   | "under_evaluation"
-  | "needs_human_review";
+  | "needs_human_review"
+  | "waiting_for_approval"
+  | "done";
 
 export type RfpMetadata = {
   client_name: string | null;
@@ -37,6 +39,12 @@ export type RfpDepartment = {
     iteration?: number;
   } | null;
   needs_human_review: boolean;
+  approval_status: "pending" | "approve" | "reject" | "request_changes";
+  approver: string | null;
+  approved_at: string | null;
+  approval_feedback: string | null;
+  thread_id: string | null;
+  checkpoint_status: string | null;
 };
 
 export type RfpTicket = {
@@ -68,6 +76,13 @@ export type RfpReviewFlag = {
   updated_at: string;
 };
 
+export type RfpFinalDocument = {
+  ticket_id: string;
+  sections: { department_id: string; content: string }[];
+  currency: "USD" | "GBP";
+  generated_at: string;
+};
+
 const ERROR_MESSAGE = "Unable to complete RFP intake. Check your connection and try again.";
 
 export async function getRfpTickets(): Promise<RfpTicket[]> {
@@ -97,6 +112,29 @@ export async function generateRfpResponse(ticketId: string): Promise<RfpResponse
     method: "POST",
   });
   return readApiResponse<RfpResponseAccepted>(response, ERROR_MESSAGE);
+}
+
+export async function submitRfpApproval(
+  ticketId: string,
+  departmentId: RfpDepartment["department_id"],
+  decision: "approve" | "reject" | "request_changes",
+  feedback?: string,
+  revisedContent?: string,
+): Promise<{ ticket_id: string; department_id: string; approval_status: string; status: string }> {
+  const response = await authFetch(
+    `/rfp-intake/tickets/${encodeURIComponent(ticketId)}/departments/${departmentId}/approval`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision, feedback: feedback || null, revised_content: revisedContent || null }),
+    },
+  );
+  return readApiResponse(response, ERROR_MESSAGE);
+}
+
+export async function getRfpFinalDocument(ticketId: string): Promise<RfpFinalDocument> {
+  const response = await authFetch(`/rfp-intake/tickets/${encodeURIComponent(ticketId)}/final-document`);
+  return readApiResponse<RfpFinalDocument>(response, ERROR_MESSAGE);
 }
 
 export async function getRfpReviewFlags(offset = 0, limit = 51): Promise<RfpReviewFlag[]> {

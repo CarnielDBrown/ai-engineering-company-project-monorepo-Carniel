@@ -62,7 +62,7 @@ def test_worker_persists_sections_evaluations_and_nested_handoff(monkeypatch):
     ]
     result = {
         "ticket_id": str(ticket_id),
-        "status": "under_evaluation",
+        "status": "waiting_for_approval",
         "metadata": handoff["metadata"],
         "summary": handoff["summary"],
         "departments": generated_sections,
@@ -82,11 +82,11 @@ def test_worker_persists_sections_evaluations_and_nested_handoff(monkeypatch):
         outcome = rfp_intake_service.process_rfp_response_generation(
             str(ticket_id), engine=engine)
         assert outcome == {"ticket_id": str(
-            ticket_id), "status": "under_evaluation"}
+            ticket_id), "status": "waiting_for_approval"}
         with Session(engine) as session:
             ticket = session.get(RfpTicket, ticket_id)
             assert ticket is not None
-            assert ticket.status == "under_evaluation"
+            assert ticket.status == "waiting_for_approval"
             assert ticket.handoff_payload["response_generation"]["ticket_id"] == str(
                 ticket_id)
             sections = session.exec(

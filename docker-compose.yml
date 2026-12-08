@@ -40,6 +40,7 @@ services:
       - ./docs/company-knowledge-base:/app/docs/company-knowledge-base:ro
       - ./packages/incidents-analysis:/app/packages/incidents-analysis:ro
       - rfp-intake-data:/app/data/raw/rfp-intake
+      - rfp-approval-checkpoints:/app/data/rfp-approval
       - api-virtualenv:/app/services/api/.venv
       - tinydb-data:/app/services/api/data
     environment:
@@ -52,6 +53,7 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
       RAG_QDRANT_URL: ${RAG_QDRANT_URL:-http://qdrant:6333}
+      RFP_CHECKPOINT_DB: /app/data/rfp-approval/checkpoints.sqlite3
     depends_on:
       redis:
         condition: service_healthy
@@ -155,12 +157,14 @@ services:
       - ./data/eval:/app/data/eval
       - ./packages/incidents-analysis:/app/packages/incidents-analysis:ro
       - rfp-intake-data:/app/data/raw/rfp-intake
+      - rfp-approval-checkpoints:/app/data/rfp-approval
       - api-virtualenv:/app/services/api/.venv
     environment:
       PYTHONPATH: /app:/app/services/api
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
       DO_NOT_TRACK: "1"
+      RFP_CHECKPOINT_DB: /app/data/rfp-approval/checkpoints.sqlite3
     depends_on:
       redis:
         condition: service_healthy
@@ -213,5 +217,6 @@ volumes:
   api-virtualenv:
   tinydb-data:
   rfp-intake-data:
+  rfp-approval-checkpoints:
   redis-data:
   qdrant-data:

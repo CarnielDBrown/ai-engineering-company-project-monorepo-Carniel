@@ -267,7 +267,8 @@ class RfpTicket(SQLModel, table=True):
         UniqueConstraint("rfp_id", name="uq_rfp_tickets_rfp_id"),
         CheckConstraint(
             "status IN ('analyzing', 'discarded', 'intake_complete', "
-            "'drafting', 'under_evaluation', 'needs_human_review')",
+            "'drafting', 'under_evaluation', 'needs_human_review', "
+            "'waiting_for_approval', 'done')",
             name="ck_rfp_tickets_status",
         ),
         CheckConstraint(
@@ -383,6 +384,73 @@ class RfpDepartmentSection(SQLModel, table=True):
         default=None,
         sa_column=Column(JSON().with_variant(JSONB, "postgresql"), nullable=True))
     needs_human_review: bool = False
+    approval_status: str = SQLField(
+        default="pending", sa_column=Column(Text, nullable=False,
+                                            server_default="pending"))
+    approver: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    approved_at: datetime | None = SQLField(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    approval_feedback: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+
+
+class RfpDepartmentCheckpoint(SQLModel, table=True):
+    """Durable per-department pause/resume state, isolated by ticket namespace."""
+
+    __tablename__ = "rfp_department_checkpoints"
+    __table_args__ = (
+        UniqueConstraint("ticket_id", "department_id",
+                         name="uq_rfp_checkpoint_ticket_department"),
+        CheckConstraint(
+            "department_id IN ('revenue', 'clinical', 'compliance')",
+            name="ck_rfp_checkpoint_department",
+        ),
+    )
+
+    id: UUID = SQLField(default_factory=uuid4, primary_key=True)
+    ticket_id: UUID = SQLField(
+        foreign_key="rfp_tickets.ticket_id", index=True, ondelete="CASCADE")
+    department_id: str = SQLField(sa_column=Column(Text, nullable=False))
+    thread_id: str = SQLField(sa_column=Column(
+        Text, nullable=False, unique=True))
+    checkpoint_status: str = SQLField(
+        default="interrupted", sa_column=Column(Text, nullable=False))
+    iteration: int = SQLField(default=0)
+    updated_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc))
+
+
+class RfpWorkflowTrace(SQLModel, table=True):
+    """Append-only safe node trace; payloads are summaries, never raw RFP text."""
+
+    __tablename__ = "rfp_workflow_traces"
+    id: UUID = SQLField(default_factory=uuid4, primary_key=True)
+    ticket_id: UUID = SQLField(
+        foreign_key="rfp_tickets.ticket_id", index=True, ondelete="CASCADE")
+    department_id: str | None = SQLField(
+        default=None, sa_column=Column(Text, nullable=True))
+    agent: str = SQLField(sa_column=Column(Text, nullable=False))
+    input_summary: dict[str, Any] = SQLField(
+        default_factory=dict, sa_column=Column(JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    output_summary: dict[str, Any] = SQLField(
+        default_factory=dict, sa_column=Column(JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    created_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc), index=True)
+
+
+class RfpFinalDocument(SQLModel, table=True):
+    """Completed artifact, created only after validated unanimous approval."""
+
+    __tablename__ = "rfp_final_documents"
+    ticket_id: UUID = SQLField(
+        foreign_key="rfp_tickets.ticket_id", primary_key=True, ondelete="CASCADE")
+    sections: list[dict[str, str]] = SQLField(
+        default_factory=list,
+        sa_column=Column(JSON().with_variant(JSONB, "postgresql"), nullable=False))
+    currency: str = SQLField(sa_column=Column(Text, nullable=False))
+    generated_at: datetime = SQLField(
+        default_factory=lambda: datetime.now(timezone.utc), index=True)
 
 
 def utc_now() -> datetime:

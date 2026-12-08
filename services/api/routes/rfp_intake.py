@@ -12,14 +12,17 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import update
 from sqlmodel import Session, select
 
 from auth.dependencies import get_current_user
 from auth.settings import get_jwt_settings
 from database import get_db
-from models import RfpDepartmentSection, RfpMetadata, RfpTicket
+from models import (
+    RfpDepartmentCheckpoint, RfpDepartmentSection, RfpFinalDocument,
+    RfpMetadata, RfpTicket, RfpWorkflowTrace,
+)
 from services.queue_tasks import run_rfp_intake, run_rfp_response_generation
 
 router = APIRouter(prefix="/rfp-intake", tags=["rfp-intake"])
@@ -57,6 +60,26 @@ class DepartmentView(BaseModel):
     draft_content: str | None = None
     evaluation_results: dict | None = None
     needs_human_review: bool = False
+    approval_status: str = "pending"
+    approver: str | None = None
+    approved_at: datetime | None = None
+    approval_feedback: str | None = None
+    thread_id: str | None = None
+    checkpoint_status: str | None = None
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approve", "reject", "request_changes"]
+    feedback: str | None = Field(default=None, max_length=2000)
+    revised_content: str | None = Field(default=None, max_length=50000)
+
+
+class FinalDocumentView(BaseModel):
+    ticket_id: UUID
+    sections: list[dict[str, str]]
+    currency: str
+    generated_at: datetime
 
 
 class ReviewFlagView(BaseModel):
@@ -145,6 +168,20 @@ def _ticket_view(session: Session, ticket: RfpTicket) -> TicketView:
         .where(RfpDepartmentSection.ticket_id == ticket.ticket_id)
         .order_by(RfpDepartmentSection.department_id)
     ).all()
+    checkpoints = {
+        item.department_id: item for item in session.exec(
+            select(RfpDepartmentCheckpoint).where(
+                RfpDepartmentCheckpoint.ticket_id == ticket.ticket_id)
+        ).all()
+    }
+    from data.pipelines.rfp_intake.guards import contains_phi
+
+    def section_has_phi(item: RfpDepartmentSection) -> bool:
+        return bool(
+            contains_phi(item.draft_content or "")
+            or (item.evaluation_results or {}).get("compliance", {}).get("contains_phi") is True
+        )
+
     return TicketView(
         ticket_id=ticket.ticket_id,
         status=ticket.status,
@@ -156,11 +193,44 @@ def _ticket_view(session: Session, ticket: RfpTicket) -> TicketView:
         handoff_summary=ticket.handoff_summary,
         metadata=MetadataView.model_validate(
             metadata, from_attributes=True) if metadata else None,
-        departments=[
-            DepartmentView.model_validate(item, from_attributes=True)
-            for item in departments
-        ],
+        departments=[DepartmentView(
+            department_id=item.department_id,
+            owner_name=item.owner_name,
+            key_aspects=item.key_aspects,
+            open_questions=item.open_questions,
+            draft_content=None if section_has_phi(
+                item) else item.draft_content,
+            evaluation_results=None if section_has_phi(
+                item) else item.evaluation_results,
+            needs_human_review=item.needs_human_review,
+            approval_status=item.approval_status,
+            approver=item.approver,
+            approved_at=item.approved_at,
+            approval_feedback=item.approval_feedback,
+            thread_id=checkpoints[item.department_id].thread_id
+            if item.department_id in checkpoints else None,
+            checkpoint_status=checkpoints[item.department_id].checkpoint_status
+            if item.department_id in checkpoints else None,
+        ) for item in departments],
     )
+
+
+def _can_access_ticket(session: Session, ticket: RfpTicket, current_user: dict) -> bool:
+    """Ticket owner, admin, or a department's recorded named approver may read it."""
+    if current_user.get("role") == "admin" or str(ticket.created_by_uuid) == str(current_user.get("user_uuid")):
+        return True
+    if not current_user.get("name"):
+        return False
+    if current_user["name"] == "Carniel Brown":
+        from data.pipelines.rfp_intake.approval import APPROVERS
+        return session.exec(select(RfpDepartmentSection.id).where(
+            RfpDepartmentSection.ticket_id == ticket.ticket_id,
+            RfpDepartmentSection.owner_name.in_(tuple(APPROVERS.values())),
+        )).first() is not None
+    return session.exec(select(RfpDepartmentSection.id).where(
+        RfpDepartmentSection.ticket_id == ticket.ticket_id,
+        RfpDepartmentSection.owner_name == current_user["name"],
+    )).first() is not None
 
 
 @router.post(
@@ -211,9 +281,24 @@ def list_rfp_tickets(
     current_user: dict = Depends(get_current_user),
 ) -> list[TicketView]:
     owner_uuid = UUID(str(current_user["user_uuid"]))
+    owner_statement = select(RfpTicket).where(
+        RfpTicket.created_by_uuid == owner_uuid)
+    if current_user.get("name"):
+        if current_user["name"] == "Carniel Brown":
+            from data.pipelines.rfp_intake.approval import APPROVERS
+            assigned_ids = select(RfpDepartmentSection.ticket_id).where(
+                RfpDepartmentSection.owner_name.in_(tuple(APPROVERS.values()))
+            )
+        else:
+            assigned_ids = select(RfpDepartmentSection.ticket_id).where(
+                RfpDepartmentSection.owner_name == current_user["name"]
+            )
+        owner_statement = select(RfpTicket).where(
+            (RfpTicket.created_by_uuid == owner_uuid)
+            | RfpTicket.ticket_id.in_(assigned_ids)
+        )
     tickets = session.exec(
-        select(RfpTicket)
-        .where(RfpTicket.created_by_uuid == owner_uuid)
+        owner_statement
         .order_by(RfpTicket.created_at.desc())
         .limit(100)
     ).all()
@@ -373,20 +458,267 @@ def generate_rfp_response(
     return ResponseGenerationAccepted(ticket_id=ticket_id, status="drafting")
 
 
+@router.post("/tickets/{ticket_id}/departments/{department_id}/approval")
+def submit_department_approval(
+    ticket_id: UUID,
+    department_id: Literal["revenue", "clinical", "compliance"],
+    payload: ApprovalDecision,
+    session: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> dict[str, str]:
+    """Resume a single department checkpoint; siblings remain independently paused."""
+    from data.pipelines.rfp_intake.approval import (
+        APPROVERS, APPROVAL_DELEGATES, MAX_APPROVAL_ITERATIONS, arbitrate, final_document,
+        validate_decision,
+    )
+    from data.pipelines.rfp_intake.guards import contains_phi
+
+    ticket = session.get(RfpTicket, ticket_id)
+    if ticket is None or not _can_access_ticket(session, ticket, current_user):
+        raise HTTPException(status_code=404, detail="RFP ticket not found.")
+    if ticket.status not in {"waiting_for_approval", "needs_human_review"}:
+        raise HTTPException(
+            status_code=409, detail="Ticket is not awaiting approval.")
+    section = session.exec(select(RfpDepartmentSection).where(
+        RfpDepartmentSection.ticket_id == ticket_id,
+        RfpDepartmentSection.department_id == department_id,
+    )).first()
+    checkpoint = session.exec(select(RfpDepartmentCheckpoint).where(
+        RfpDepartmentCheckpoint.ticket_id == ticket_id,
+        RfpDepartmentCheckpoint.department_id == department_id,
+    )).first()
+    if section is None:
+        raise HTTPException(
+            status_code=409, detail="Department approval section is unavailable.")
+    approver = APPROVERS[department_id]
+    actor_name = current_user.get("name")
+    if section.owner_name != approver or (
+        actor_name != approver and actor_name not in APPROVAL_DELEGATES
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the named department owner or authorized delegate may decide.")
+    if section.approval_status == "approve":
+        raise HTTPException(
+            status_code=409, detail="This department is already approved.")
+    decision = validate_decision(payload.decision)
+    evaluation_results = section.evaluation_results or {}
+    stored_iteration = evaluation_results.get("iteration", 0)
+    try:
+        section_iteration = max(0, int(stored_iteration))
+    except (TypeError, ValueError):
+        section_iteration = 0
+    checkpoint_iteration = checkpoint.iteration if checkpoint else section_iteration
+    if checkpoint_iteration >= MAX_APPROVAL_ITERATIONS and decision != "approve":
+        raise HTTPException(
+            status_code=409, detail="Department revision limit reached; escalate for manual handling.")
+    if decision == "request_changes" and not (payload.feedback or "").strip():
+        raise HTTPException(
+            status_code=422, detail="Provide concise feedback for requested changes.")
+    if decision == "reject" and not (payload.feedback or "").strip():
+        raise HTTPException(
+            status_code=422, detail="Provide a reason for rejection.")
+    metadata_row = session.exec(select(RfpMetadata).where(
+        RfpMetadata.ticket_id == ticket_id)).first()
+    metadata = {"client_country": metadata_row.client_country,
+                "currency": metadata_row.currency,
+                "covered_population": metadata_row.covered_population} if metadata_row else {}
+    sections = session.exec(select(RfpDepartmentSection).where(
+        RfpDepartmentSection.ticket_id == ticket_id)).all()
+    values = [{"department_id": row.department_id,
+               "draft_content": row.draft_content,
+               "evaluation_results": row.evaluation_results}
+              for row in sections]
+    phi_conflicts = [item for item in arbitrate(metadata, values)
+                     if item["trigger_id"] == "phi-detected"]
+    if phi_conflicts and department_id == "compliance" and decision == "request_changes":
+        unsafe_departments = {item["department_id"] for item in phi_conflicts}
+        for row, value in zip(sections, values):
+            if row.department_id in unsafe_departments:
+                row.draft_content = "[Content withheld pending a safe owner revision.]"
+                row.evaluation_results = {
+                    "compliance": {"contains_phi": False, "pass": False},
+                    "feedback_for_generator": "Content withheld for Compliance remediation.",
+                    "human_revision_submitted": False,
+                }
+                row.approval_status = "request_changes"
+                row.approver = APPROVERS["compliance"]
+                row.approved_at = None
+                row.approval_feedback = "Content withheld; submit a safe replacement for Compliance review."
+                row.needs_human_review = True
+                value["draft_content"] = row.draft_content
+                value["evaluation_results"] = row.evaluation_results
+                session.add(row)
+    if phi_conflicts and not (
+        department_id == "compliance" and decision in {
+            "reject", "request_changes"}
+    ):
+        raise HTTPException(status_code=409,
+                            detail="PHI hard stop: only Compliance may request changes or reject this ticket.")
+    if section.approval_status in {"request_changes", "reject"}:
+        if decision == "approve" and payload.revised_content is None:
+            raise HTTPException(status_code=422,
+                                detail="Submit revised content after requesting changes or rejecting.")
+    if decision == "approve" and section.needs_human_review and payload.revised_content is None:
+        raise HTTPException(status_code=422,
+                            detail="Submit a reviewed replacement draft before approval.")
+    if (decision != "approve" and payload.revised_content is not None
+            and not (department_id == "compliance" and decision == "request_changes")):
+        raise HTTPException(status_code=422,
+                            detail="Revised content may only be submitted with approval.")
+    if payload.revised_content is not None:
+        revised = payload.revised_content.strip()
+        if not revised or contains_phi(revised):
+            raise HTTPException(status_code=422,
+                                detail="Revised content must be non-empty and pass PHI screening.")
+        section.draft_content = revised
+        section.needs_human_review = False
+        prior_evaluation = section.evaluation_results or {}
+        section.evaluation_results = {
+            **prior_evaluation,
+            "compliance": {**(prior_evaluation.get("compliance") or {}),
+                           "contains_phi": False},
+            "feedback_for_generator": "Human revision submitted; original evaluation preserved.",
+            "human_revision_submitted": True,
+            "iteration": checkpoint.iteration + 1,
+        }
+        for value in values:
+            if value["department_id"] == department_id:
+                value["draft_content"] = revised
+                value["evaluation_results"] = section.evaluation_results
+    elif decision == "request_changes":
+        section.needs_human_review = True
+    conflicts = arbitrate(metadata, values)
+    relevant_conflicts = [item for item in conflicts
+                          if item["department_id"] == department_id
+                          or (item["trigger_id"] == "capacity-vs-population"
+                              and department_id in {"revenue", "clinical"})]
+    if decision == "approve" and relevant_conflicts:
+        raise HTTPException(
+            status_code=409, detail="Structured arbitration requires changes before approval.")
+    if decision == "approve" and (
+        (section.evaluation_results or {}).get(
+            "compliance", {}).get("contains_phi")
+        or contains_phi(section.draft_content or "")
+    ):
+        raise HTTPException(
+            status_code=409, detail="Unsafe content is blocked from approval.")
+
+    # Only resume after all authorization, PHI, policy, and arbitration checks
+    # have passed. Each department uses its own persisted thread namespace.
+    from rfp_approval_graph import ensure_department_interrupted, resume_department_approval
+    try:
+        if checkpoint is None:
+            # Reconstruct older or partially migrated records from the section
+            # state. A fresh namespace avoids accidentally resuming a stale
+            # LangGraph thread left behind after its SQL row was lost.
+            checkpoint = RfpDepartmentCheckpoint(
+                ticket_id=ticket_id,
+                department_id=department_id,
+                thread_id=f"rfp-{ticket_id}:{department_id}:recovery-{uuid4()}",
+                checkpoint_status="interrupted",
+                iteration=section_iteration,
+            )
+            session.add(checkpoint)
+        # Also initializes a durable interrupt for legacy records created before
+        # graph-backed approval was deployed.
+        ensure_department_interrupted(checkpoint.thread_id, department_id)
+        resume_department_approval(
+            checkpoint.thread_id, department_id, decision)
+    except (RuntimeError, OSError):
+        raise HTTPException(
+            status_code=503,
+            detail="Department approval workflow is temporarily unavailable.",
+        ) from None
+
+    now = datetime.now(timezone.utc)
+    # Human-review tickets are actionable Part 3 work, not terminal states.
+    # The first named-owner decision enters the regular approval lifecycle.
+    if ticket.status == "needs_human_review":
+        ticket.status = "waiting_for_approval"
+    section.approval_status = decision
+    section.approver = actor_name
+    section.approved_at = now if decision == "approve" else None
+    section.approval_feedback = payload.feedback
+    checkpoint.checkpoint_status = "resumed" if decision == "approve" else "interrupted"
+    if decision in {"reject", "request_changes"}:
+        checkpoint.iteration += 1
+        section.needs_human_review = True
+    checkpoint.updated_at = now
+    trace_output = {"decision": decision, "approval_status": section.approval_status,
+                    "conflict_ids": [item["trigger_id"] for item in relevant_conflicts]}
+    session.add(section)
+    session.add(checkpoint)
+    session.add(RfpWorkflowTrace(
+        ticket_id=ticket_id, department_id=department_id,
+        agent=f"approval:{actor_name}",
+        input_summary={"decision": decision,
+                       "feedback_provided": bool(payload.feedback)},
+        output_summary=trace_output,
+    ))
+    session.add(RfpWorkflowTrace(
+        ticket_id=ticket_id, department_id=department_id,
+        agent="deterministic_arbitration",
+        input_summary={"structured_state_only": True},
+        output_summary={"trigger_ids": [item["trigger_id"] for item in conflicts],
+                        "decision": decision},
+    ))
+    if decision != "approve":
+        session.commit()
+        return {"ticket_id": str(ticket_id), "department_id": department_id,
+                "approval_status": decision, "status": "waiting_for_approval"}
+
+    approvals = {row.department_id: row.approval_status for row in sections}
+    approvals[department_id] = "approve"
+    final = None
+    if all(approvals.get(required) == "approve"
+           for required in ("revenue", "clinical", "compliance")):
+        final = final_document(metadata, values, approvals)
+        if final is None:
+            raise HTTPException(
+                status_code=409, detail="Final artifact safety or approval invariant failed.")
+        session.add(RfpFinalDocument(
+            ticket_id=ticket_id, sections=final["sections"],
+            currency=final["currency"], generated_at=now,
+        ))
+        session.add(RfpWorkflowTrace(
+            ticket_id=ticket_id, agent="final_document_synthesizer",
+            input_summary={"approved_department_count": 3, "phi_free": True},
+            output_summary={"stored": True, "currency": final["currency"]},
+        ))
+        ticket.status = "done"
+    ticket.updated_at = now
+    session.add(ticket)
+    session.commit()
+    return {"ticket_id": str(ticket_id), "department_id": department_id,
+            "approval_status": "approve", "status": ticket.status}
+
+
+@router.get("/tickets/{ticket_id}/final-document", response_model=FinalDocumentView)
+def get_final_document(
+    ticket_id: UUID,
+    session: Session = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+) -> FinalDocumentView:
+    owner_uuid = UUID(str(current_user["user_uuid"]))
+    ticket = session.get(RfpTicket, ticket_id)
+    if ticket is None or not _can_access_ticket(session, ticket, current_user):
+        raise HTTPException(status_code=404, detail="RFP ticket not found.")
+    artifact = session.get(RfpFinalDocument, ticket_id)
+    if ticket.status != "done" or artifact is None:
+        raise HTTPException(
+            status_code=409, detail="Final document is not available.")
+    return FinalDocumentView.model_validate(artifact, from_attributes=True)
+
+
 @router.get("/tickets/{ticket_id}", response_model=TicketView)
 def get_rfp_ticket(
     ticket_id: UUID,
     session: Session = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ) -> TicketView:
-    owner_uuid = UUID(str(current_user["user_uuid"]))
-    ticket = session.exec(
-        select(RfpTicket).where(
-            RfpTicket.ticket_id == ticket_id,
-            RfpTicket.created_by_uuid == owner_uuid,
-        )
-    ).first()
-    if ticket is None:
+    ticket = session.get(RfpTicket, ticket_id)
+    if ticket is None or not _can_access_ticket(session, ticket, current_user):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="RFP ticket not found.",

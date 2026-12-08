@@ -33,6 +33,22 @@ const SAFE_API_MESSAGES = new Set([
   "Upload a .csv file.",
   "The uploaded file could not be read. Please try again.",
   "The analysis results could not be exported. Please try again.",
+  "Ticket is not awaiting approval.",
+  "Department approval checkpoint is unavailable.",
+  "Only the named department owner or authorized delegate may decide.",
+  "This department is already approved.",
+  "Department revision limit reached; escalate for manual handling.",
+  "Provide concise feedback for requested changes.",
+  "Provide a reason for rejection.",
+  "PHI hard stop: only Compliance may request changes or reject this ticket.",
+  "Submit revised content after requesting changes or rejecting.",
+  "Submit a reviewed replacement draft before approval.",
+  "Revised content may only be submitted with approval.",
+  "Revised content must be non-empty and pass PHI screening.",
+  "Structured arbitration requires changes before approval.",
+  "Unsafe content is blocked from approval.",
+  "Department approval workflow is temporarily unavailable.",
+  "Final artifact safety or approval invariant failed.",
 ]);
 
 export function getToken(): string | null {

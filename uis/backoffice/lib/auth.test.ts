@@ -60,6 +60,12 @@ describe("API error messages", () => {
     expect(apiError({ detail: "A medical supply with this SKU already exists" }, "Fallback")).toBe(
       "A medical supply with this SKU already exists",
     );
+    expect(apiError({ detail: "Structured arbitration requires changes before approval." }, "Fallback")).toBe(
+      "Structured arbitration requires changes before approval.",
+    );
+    expect(apiError({ detail: "Department approval workflow is temporarily unavailable." }, "Fallback")).toBe(
+      "Department approval workflow is temporarily unavailable.",
+    );
     expect(apiError({ detail: "database password=secret" }, "Fallback")).toBe("Fallback");
     expect(apiError({ detail: ["validation", "details"] }, "Fallback")).toBe(
       "Please check the information and try again.",

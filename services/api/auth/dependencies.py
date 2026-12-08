@@ -27,10 +27,14 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
     user = database.get_user(user_id)
     if user is None or not user.get("is_active", False):
         raise unauthorized
+    profile = database.get_profile_by_user_id(int(user["id"]))
+    if profile is not None:
+        user["name"] = profile.get("name")
     return user
 
 
 def require_self_or_admin(target_user_id: int, current_user: dict) -> None:
     """Raise 403 unless the caller owns the resource or is an admin."""
     if int(current_user["id"]) != target_user_id and current_user.get("role") != "admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not enough permissions")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Not enough permissions")
