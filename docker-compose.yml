@@ -52,6 +52,7 @@ services:
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
       TELEMETRY_ENDPOINT: ${TELEMETRY_ENDPOINT:-}
       RAG_QDRANT_URL: ${RAG_QDRANT_URL:-http://qdrant:6333}
+      RAG_MIN_SCORE: ${RAG_MIN_SCORE:-0.30}
     depends_on:
       redis:
         condition: service_healthy

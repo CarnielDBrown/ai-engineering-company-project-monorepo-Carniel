@@ -8,6 +8,24 @@ from data.pipelines import rag
 from data.process import rag as rag_process
 
 
+def test_semantic_units_keep_colon_terminated_prose_with_its_paragraph():
+    units = rag_process._semantic_units(
+        "# Referral\n\n"
+        "When a physician creates a referral within the\n"
+        "network, the standard process is:\n\n"
+        "1. The system routes it to the clinic.\n"
+    )
+
+    assert units == [
+        (
+            "Referral",
+            "When a physician creates a referral within the network, "
+            "the standard process is:",
+        ),
+        ("Referral", "The system routes it to the clinic."),
+    ]
+
+
 def test_retrieve_filters_below_threshold_and_returns_payloads(monkeypatch):
     payload = {"source_document": "appointment-policy", "text": "No charge."}
     client = SimpleNamespace(query_points=lambda **_: SimpleNamespace(points=[
@@ -65,8 +83,7 @@ def test_setup_rejects_documents_with_too_few_semantic_chunks(tmp_path):
 def test_query_returns_generation_output_not_retrieved_chunk(monkeypatch):
     chunk = {"text": "raw policy fragment"}
     monkeypatch.setattr(rag, "retrieve", lambda _: [chunk])
-    monkeypatch.setattr(rag, "generate_answer",
-                        lambda question, context: "Generated answer.")
+    monkeypatch.setattr(rag, "generate_answer", lambda question, context: "Generated answer.")
 
     assert rag.query("What is the policy?") == "Generated answer."
 
@@ -78,8 +95,7 @@ def test_generate_answer_supplies_no_context_instead_of_skipping_generation(monk
         def create(self, **kwargs):
             calls.update(kwargs)
             return SimpleNamespace(choices=[SimpleNamespace(
-                message=SimpleNamespace(
-                    content="There is not enough information.")
+                message=SimpleNamespace(content="There is not enough information.")
             )])
 
     monkeypatch.setenv("RAG_GENERATION_API_KEY", "test-key")
@@ -100,14 +116,12 @@ def test_recall_eval_uses_top_three_and_covers_all_source_documents():
     import json
     from pathlib import Path
 
-    evaluation_path = Path(__file__).resolve(
-    ).parents[2] / "data" / "eval" / "test-queries.json"
+    evaluation_path = Path(__file__).resolve().parents[2] / "data" / "eval" / "test-queries.json"
     records = json.loads(evaluation_path.read_text(encoding="utf-8"))
     sources = {record["source_document"] for record in records}
 
     report = evaluate_recall_at_3(records, lambda question, *, k: [
-        {"source_document": "appointment-policy",
-            "text": "not the expected passage"},
+        {"source_document": "appointment-policy", "text": "not the expected passage"},
         {"source_document": next(
             record["source_document"] for record in records
             if record["question"] == question

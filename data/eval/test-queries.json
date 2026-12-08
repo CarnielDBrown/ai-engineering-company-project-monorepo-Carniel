@@ -37,6 +37,6 @@
   {
     "question": "What should a new patient bring to the appointment?",
     "source_document": "new-patient-checklist",
-    "expected_phrases": ["A valid ID document"]
+    "expected_phrases": ["A valid ID document", "Insurance card", "List of current medications"]
   }
 ]

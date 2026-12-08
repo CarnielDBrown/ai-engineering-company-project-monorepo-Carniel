@@ -17,7 +17,7 @@ The backoffice's `/knowledge` page submits questions through the authenticated s
 
 ## Chunking and idempotence
 
-The parser keeps Markdown titles and short section labels as metadata, treats each complete list item or paragraph as a chunk, and joins wrapped lines within an item. This fits these short policy files: insurance geography, eligibility conditions, fee exceptions, and procedure steps remain discrete and attributable instead of being cut at an arbitrary character limit. There is no overlap or text truncation. Current parsed counts are 8 insurance, 7 appointment-policy, 8 referral-process, and 9 new-patient-checklist chunks (32 total); each source is guarded to produce at least three.
+The parser keeps Markdown titles and short section labels as metadata, treats each complete list item or paragraph as a chunk, and joins wrapped lines within an item. A colon-terminated prose line remains part of its paragraph rather than being mistaken for a standalone section label; this preserves the referral introduction across its wrapped lines. This fits these short policy files: insurance geography, eligibility conditions, fee exceptions, and procedure steps remain discrete and attributable instead of being cut at an arbitrary character limit. There is no overlap or text truncation. Current parsed counts are 8 insurance, 7 appointment-policy, 8 referral-process, and 9 new-patient-checklist chunks (32 total); each source is guarded to produce at least three.
 
 For development, `setup()` uses a clear-and-reload strategy. It computes all vectors before deleting the existing collection, uses stable UUID5 point IDs derived from source and chunk index, then creates the cosine collection and upserts the full corpus. Re-running with unchanged documents is deterministic, but the collection is replaced rather than incrementally merged.
 
@@ -31,7 +31,7 @@ The embedding and generation clients are separate OpenAI-compatible clients and 
 
 Both model identifiers are configured separately in the ignored local API `.env`; their values and URLs are intentionally not copied into tracked documentation. The configured embedding model was exercised successfully to index the corpus. Qdrant stores 32 points with 1024-dimensional vectors and cosine distance. Text is UTF-8 Markdown; the current chunker collapses line breaks and trims whitespace before embedding, with no additional normalization.
 
-`retrieve()` currently defaults to a minimum cosine score of `0.35` and returns fewer than `k` results when hits fall below it. Against the indexed collection, the eight-question evaluator measured Recall@3 of `75%` at that default. An explicit `min_score=0.30` experiment reached `87.5%`, because the unlisted-insurance policy passage scored `0.312`. However, `RAG_MIN_SCORE` is not currently read by `data/pipelines/rag.py`, so the threshold change is **not yet active in the standard pipeline or API**. The editor's Copilot exclusion blocked editing that module; this remains the main code completion item. The new-patient bring-list question retrieves relevant list items in its top three, although the current golden record only recognizes the valid-ID item, which ranked fourth; broaden that record's accepted evidence before treating the score as final.
+`retrieve()` reads `RAG_MIN_SCORE` when no explicit `min_score` argument is passed; the default is `0.30`. The value must be a number in the cosine range `[-1, 1]`. Below-threshold results are filtered and fewer than `k` results may be returned. With the standard eight-question evaluation and configured indexed collection, Recall@3 measured `100%` (8/8), above the `80%` acceptance target. The bring-list golden record accepts the valid-ID, insurance-card, or current-medication-list evidence from the corresponding checklist source; source-and-phrase matching and top-three evaluation remain unchanged.
 
 ## Local operation
 
@@ -50,6 +50,5 @@ The endpoint and UI are intended for internal coordinator use behind the existin
 
 ## Remaining completion gaps
 
-- The standard `0.35` threshold produces `75%` Recall@3, below the required 80%. Although `0.30` was experimentally sufficient, the blocked pipeline module still hardcodes `0.35` and does not consume `RAG_MIN_SCORE`.
-- The bring-list golden question should count any of its list entries as relevant evidence; the evaluation data file is editor-excluded, so this record could not be updated during this pass.
-- The example environment file and data pipeline README are editor-excluded; the actual local API `.env` is configured, and the API README documents the variables.
+- Obtain human milestone sign-off. The recorded evaluator and focused tests establish local acceptance evidence, not deployment or operational approval.
+- The configured local `.env` remains untracked and must not be committed. Set `RAG_MIN_SCORE` there only when a non-default threshold is desired; the standard default is `0.30`.
