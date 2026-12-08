@@ -66,12 +66,6 @@ def test_fold_forecast_does_not_use_validation_targets(monkeypatch):
 )
 def test_diagnosis_is_explicit_and_provisional(train, validation, expected):
     folds = [{"train_rmse_percent": train, "validation_rmse_percent": validation}]
-    [(4.0, 5.0, "underfitting"), (1.0, 4.0, "overfitting"),
-     (1.0, 2.0, "reasonably well fitted")],
-)
-def test_diagnosis_is_explicit_and_provisional(train, validation, expected):
-    folds = [{"train_rmse_percent": train,
-              "validation_rmse_percent": validation}]
     assert diagnose(folds)[0] == expected
 
 
