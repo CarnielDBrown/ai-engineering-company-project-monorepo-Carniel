@@ -6,7 +6,6 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 
 EXPECTED_COLUMNS = [
@@ -179,11 +179,6 @@ def run(input_path, output_dir, future_months=24):
             "passed_historical_holdout": provisional_gate_passed,
             "status": "provisional; Finance approval required",
         },
-        "rmse_percent_of_mean_revenue": float(100 * np.sqrt(mean_squared_error(actual, predicted)) / actual.mean()),
-        "mae_usd": float(mean_absolute_error(actual, predicted)),
-        "wape_percent": float(100 * np.abs(actual - predicted).sum() / actual.sum()),
-        "seasonal_naive_mae_usd": float(mean_absolute_error(actual, seasonal_baseline)),
-        "seasonal_naive_wape_percent": float(100 * np.abs(actual - seasonal_baseline).sum() / actual.sum()),
         "revenue_psi_train_vs_test": population_stability(series, actual),
         "normalized_revenue_gini": normalized_gini(actual, predicted),
         "r2_score": float(r2_score(actual, predicted)),
