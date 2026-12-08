@@ -10,6 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import URL, make_url
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlmodel import SQLModel
 
 # Add the service root to imports when Alembic is invoked from another cwd
@@ -32,15 +33,20 @@ if config.config_file_name is not None:
 target_metadata = SQLModel.metadata
 
 
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
+
 def _database_url() -> URL:
     """Load and validate an explicit PostgreSQL URL without logging credentials."""
     url = os.getenv("DATABASE_URL", "").strip()
     if not url:
-        raise RuntimeError("DATABASE_URL must be set explicitly to run Alembic migrations")
+        raise RuntimeError(
+            "DATABASE_URL must be set explicitly to run Alembic migrations")
 
     parsed = make_url(url)
     if parsed.get_backend_name() != "postgresql":
-        raise RuntimeError("Alembic migrations are supported only for PostgreSQL")
+        raise RuntimeError(
+            "Alembic migrations are supported only for PostgreSQL")
     if parsed.drivername == "postgresql":
         parsed = parsed.set(drivername="postgresql+psycopg2")
     return parsed
