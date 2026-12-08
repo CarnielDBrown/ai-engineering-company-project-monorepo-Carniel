@@ -52,4 +52,15 @@ uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast_evaluati
 
 The evaluator writes `evaluation_report.md`, `evaluation_metrics.json`, and `learning_curve.png` to `data/eval/`; `--input` and `--output` override these paths. Five expanding folds cover the 2016-2023 training period only. Each validation window is recursively forecast from its own training window, and the 2024-2025 holdout remains untouched. The report compares training and validation MAE and RMSE, summarizes fold variability and signed bias, and records a provisional diagnostic and corresponding next action. Different validation periods mean the learning curve mixes training-size and time-period effects. Its 3% diagnostic screen is a heuristic, not a Finance-approved threshold; the briefing does not specify which direction of forecast error is more costly.
 
+## Revenue model evaluation
+
+Run the evaluation from the repository root after the official CSV is in place:
+
+```bash
+uv run --locked python -m scripts.evaluate_sales_forecast
+uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast_evaluation.py
+```
+
+The evaluator writes `evaluation_report.md`, `evaluation_metrics.json`, and `learning_curve.png` to `data/eval/`; `--input` and `--output` override these paths. Five expanding folds cover the 2016-2023 training period only. Each validation window is recursively forecast from its own training window, and the 2024-2025 holdout remains untouched. The report compares training and validation MAE and RMSE, summarizes fold variability and signed bias, and records a provisional diagnostic and corresponding next action. Different validation periods mean the learning curve mixes training-size and time-period effects. Its 3% diagnostic screen is a heuristic, not a Finance-approved threshold; the briefing does not specify which direction of forecast error is more costly.
+
 > _Spanish version: [README.es.md](./README.es.md)._
