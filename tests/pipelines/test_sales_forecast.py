@@ -69,6 +69,8 @@ def test_reported_r2_uses_holdout_actuals_and_predictions(monkeypatch, tmp_path)
 
     assert metrics["r2_score"] == pytest.approx(1 - 24 / 1150)
     assert "k2_score" not in metrics
+    assert metrics["provisional_feasibility_gate"]["normalized_rmse_limit_percent"] == 3.0
+    assert metrics["provisional_feasibility_gate"]["passed_historical_holdout"]
     assert len(forecast_calls[1][0]) == 96
     assert len(forecast_calls[2][0]) == 120
     assert list(future["month"]) == ["2026-01-01", "2026-02-01", "2026-03-01"]

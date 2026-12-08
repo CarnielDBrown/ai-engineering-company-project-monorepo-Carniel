@@ -14,6 +14,11 @@ def test_folds_are_expanding_chronological_and_exclude_holdout():
     previous_validation = np.array([], dtype=int)
     for training, validation in folds:
         assert np.array_equal(training, np.arange(len(training)))
+        assert np.array_equal(validation, np.arange(training[-1] + 1, training[-1] + 13))
+        assert set(previous_training).issubset(training)
+        if len(previous_validation):
+            assert previous_validation[-1] < validation[0]
+        assert index[training[-1]] < index[validation[0]] <= index[validation[-1]]
         assert np.array_equal(validation, np.arange(
             training[-1] + 1, training[-1] + 13))
         assert set(previous_training).issubset(training)
@@ -57,12 +62,10 @@ def test_fold_forecast_does_not_use_validation_targets(monkeypatch):
 
 @pytest.mark.parametrize(
     ("train", "validation", "expected"),
-    [(4.0, 5.0, "underfitting"), (1.0, 4.0, "overfitting"),
-     (1.0, 2.0, "reasonably well fitted")],
+    [(4.0, 5.0, "underfitting"), (1.0, 4.0, "overfitting"), (1.0, 2.0, "reasonably well fitted")],
 )
 def test_diagnosis_is_explicit_and_provisional(train, validation, expected):
-    folds = [{"train_rmse_percent": train,
-              "validation_rmse_percent": validation}]
+    folds = [{"train_rmse_percent": train, "validation_rmse_percent": validation}]
     assert diagnose(folds)[0] == expected
 
 
@@ -82,4 +85,5 @@ def test_report_and_learning_curve_are_written(tmp_path):
     report = (tmp_path / "evaluation_report.md").read_text()
     assert "2016-2023" in report
     assert "Reasonably well fitted (provisional)" in report
+    assert "overestimation or underestimation" in report
     assert "overestimation or underestimation" in report
