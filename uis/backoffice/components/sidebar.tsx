@@ -22,6 +22,15 @@ export function Sidebar() {
         </span>
       </Link>
       <div className="sidebar-section">
+        <p className="sidebar-label">Revenue Cycle</p>
+        <nav className="side-nav" aria-label="Revenue Cycle navigation">
+          <Link href="/rfp-intake" className="incident-nav-link">
+            <span className="nav-icon" aria-hidden="true">▧</span>
+            RFP intake
+          </Link>
+        </nav>
+      </div>
+      <div className="sidebar-section">
         <p className="sidebar-label">Patient experience</p>
         <nav className="side-nav" aria-label="Patient experience navigation">
           <Link href="/incidents" className="incident-nav-link">

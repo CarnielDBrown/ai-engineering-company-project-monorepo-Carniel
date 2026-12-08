@@ -13,6 +13,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DATA_DIR", tmp_path)
     monkeypatch.setattr(database, "DATABASE_PATH",
                         tmp_path / "healthcore.json")
+    monkeypatch.setenv("TINYDB_PATH", str(tmp_path / "healthcore.json"))
     monkeypatch.setenv(
         "SECRET_KEY", "test-secret-that-is-only-used-by-tests-0123456789")
     monkeypatch.setenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30")

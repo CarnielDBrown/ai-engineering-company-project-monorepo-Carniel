@@ -20,6 +20,8 @@ The `/suppliers` route implements the HealthCore supplier directory, including t
 
 The `/incident-manager` route provides the authenticated incident register, lifecycle controls, category/branch/status/date filters, country-level critical-open totals, and audit history through the centralized API. Its free-text description field displays the required patient-data warning. Keep patient-identifying fields out of the API contract and all incident text out of logs; criticality rules remain **Not specified** by HealthCore.
 
+The `/rfp-intake` route uploads institutional RFP PDFs through the existing authenticated API, lists owner-scoped tickets, polls while status is `analyzing`, and displays only PHI-screened metadata and department handoffs. Processing failures are distinguished from rejected requests and the uploader can retry them. It does not expose filenames, source paths, or PDF text. The `/rfp-intake/reviews` queue lets administrators view flagged ticket references and timestamps only; review resolution and source retention periods are **Not specified**.
+
 ## Continuous integration
 
 `.github/workflows/backoffice-ci.yml` runs for pushes and pull requests that change `uis/backoffice/**` (and can be started manually). It installs the app's locked dependencies with `npm ci`, then runs `npm run lint` and `npm run build`. The same checks should pass locally before committing backoffice changes.

@@ -38,4 +38,6 @@ Example:
 - 2026-12-04 | agents/support-agent and services/api | LangGraph and LangGraph MemorySaver | introduced | Explicit support-agent state graph reuses RAG retrieval and generation separately with conditional routing, checkpointing, and queryable traces.
 - 2026-12-05 | mcps/company-tools and services/api | MCP Python SDK, MCP Auth, and langchain-mcp-adapters | introduced | Streamable HTTP company-tools MCP server uses OIDC bearer validation and least-privilege scopes; LangGraph consumes read-only incident status through the MCP client.
 - 2026-12-07 | mcps/company-tools | HTTPX | introduced | MCP tools call HealthCore API endpoints with bounded timeouts and a separate backend bearer credential.
+- 2026-12-07 | services/api/agent_memory.py | SQLite via Python sqlite3 | introduced | Separate user-scoped key/value store for approved operational memory; not connected to company Qdrant knowledge collections.
+- 2026-12-07 | data/pipelines/rfp_intake and services/api | MarkItDown and textstat | introduced | Convert uploaded RFP PDFs to transient Markdown and estimate word, token, and readability metrics before department analysis.
 - 2026-12-08 | data/pipelines/rag.py | Configurable Qdrant cosine-score threshold | introduced | RAG_MIN_SCORE makes the retrieval floor explicit and tunable for the standard RAG pipeline and API.
