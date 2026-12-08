@@ -38,6 +38,40 @@ def test_no_context_routes_to_honest_answer(monkeypatch):
     assert called["generate"] is False
 
 
+def test_general_healthcare_redirect_bypasses_rag_and_uses_redirect_mode(monkeypatch):
+    calls = []
+    monkeypatch.setattr(agent_graph, "retrieve", lambda _: pytest.fail(
+        "General questions must not use HealthCore retrieval"))
+
+    def generate(question, context, memory, *, response_mode="company"):
+        calls.append((question, context, response_mode))
+        return {"answer": "US and UK rules differ in several areas.", "memory_proposal": None}
+
+    monkeypatch.setattr(agent_graph, "generate_agent_response", generate)
+
+    result = agent_graph.run_agent_graph(
+        "In general, how do US and UK health regulations differ?")
+
+    assert calls == [(
+        "In general, how do US and UK health regulations differ?", [], "general_healthcare")]
+    assert result["answer"].endswith(
+        "the applicable HealthCore policy or Compliance.")
+    assert result["trace"][-1]["node"] == "scope_redirect"
+
+
+def test_generated_patient_data_is_replaced_before_graph_response(monkeypatch):
+    monkeypatch.setattr(agent_graph, "retrieve", lambda _: [{"text": "Policy context."}])
+    monkeypatch.setattr(agent_graph, "generate_agent_response", lambda *_: {
+        "answer": "Patient Johnson's diagnosis is diabetes.",
+        "memory_proposal": {"fact": "unsafe"},
+    })
+
+    result = agent_graph.run_agent_graph("What does HealthCore policy say about referrals?")
+
+    assert "cannot provide patient-identifying" in result["answer"].lower()
+    assert result["memory_proposal"] is None
+
+
 def test_incident_id_routes_to_mcp_and_skips_rag(monkeypatch):
     monkeypatch.setattr(
         agent_graph,

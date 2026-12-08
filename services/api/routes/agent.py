@@ -10,6 +10,7 @@ from agent_graph import (
     get_checkpoint,
     run_agent_graph,
 )
+from agent_harness import guardrail_summary
 from auth.dependencies import get_current_user
 
 router = APIRouter(prefix="/agent", tags=["agent"])
@@ -74,3 +75,8 @@ def trace_agent(run_id: str, _current_user: dict = Depends(get_current_user)) ->
                             detail="Agent trace not found")
     checkpoint = get_checkpoint(run_id)
     return {**trace, "checkpoint": checkpoint}
+
+
+@router.get("/guardrails/summary")
+def get_guardrail_summary(_current_user: dict = Depends(get_current_user)) -> dict[str, int]:
+    return guardrail_summary()
