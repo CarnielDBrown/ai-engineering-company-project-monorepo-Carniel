@@ -5,6 +5,10 @@ This folder contains **helper scripts** for the monorepo: development automation
 - **Main purpose**: group support tools that do not belong to a specific app, agent, or pipeline but make the team’s work easier.
 - **Recommendation**: document each script (what it does, parameters, requirements, usage examples) and keep them reproducible (and safe) across environments.
 
+## Nightly telemetry export
+
+Run `python scripts/nightly_export.py` directly. It exports the previous UTC day from `telemetry_events` to `data/raw/telemetry_YYYY-MM-DD.csv`, triggers the existing supply pipeline subprocess, and records the run in `job_runs`. Set `TARGET_DATE=YYYY-MM-DD` to test an arbitrary date. The cron entry is documented in `infra/nightly-export.crontab`.
+
 ## HealthCore sales forecasting experiment
 
 `sales_forecast.py` uses the official [HealthCore briefing and CSV](https://github.com/4GeeksAcademy/ai-engineering-syllabus/tree/main/content/contexts/sales-forecasting/healthcore). Place the unchanged `healthcore_sales.csv` at `data/raw/healthcore_sales.csv`, then run from the repository root:
@@ -24,6 +28,7 @@ The first 96 months (2016-2023) train the model; the last 24 (2024-2025) are hel
 The script writes a training-only multiplicative trend/seasonal/residual decomposition, a holdout forecast plot, forecast CSV and JSON metrics. On the official data, the training decomposition estimates the July-August factor at 0.829 (about 17.1% below trend) and October-December at 1.134 (about 13.4% above trend). The latter is below the briefing's stated 15-20% uplift; the decomposition's estimated factors should not be represented as exact confirmation of that claim.
 
 The holdout shaded range uses the 90th percentile of absolute relative errors from a separate recursive 24-month calibration forecast: fit on 2016-2021, predict 2022-2023. It is an empirical variability range, not a statistically guaranteed prediction interval. The test data do not determine its width. Test coverage is reported separately; 100% coverage on 24 months does not imply future coverage.
+The shaded range uses the 90th percentile of absolute relative errors from a separate recursive 24-month calibration forecast: fit on 2016-2021, predict 2022-2023. It is an empirical variability range, not a statistically guaranteed prediction interval. The test data do not determine its width. Test coverage is reported separately; 100% coverage on 24 months does not imply future coverage.
 
 ### Metrics and limitations
 
@@ -34,6 +39,18 @@ The holdout shaded range uses the 90th percentile of absolute relative errors fr
 - **Seasonal-naive baseline** repeats each of the last 12 training months for both holdout years, without using observed test revenue. Compare its MAE and WAPE with the model's before drawing conclusions.
 
 The official reference run produced MSE 7,792,816,532 USD², RMSE $88,277 (2.62% of mean monthly test revenue), MAE $70,936, WAPE 2.11%, revenue PSI 1.619, normalized Gini 0.934, and R² 0.9384. Baseline WAPE was 6.14%. For a provisional feasibility screen only, this experiment uses normalized RMSE <= 3% and model WAPE lower than the seasonal-naive baseline; both conditions pass this historical holdout. This cutoff is an explicit engineering assumption, **not Finance-approved** or a production acceptance criterion. Finance must confirm or replace it before any commitment. These results describe one historical holdout, not a guarantee of future performance. The input ends in December 2025; the future forecast is retrospective as of the current 2026 date. Do not use it for current decisions: acquire and validate current monthly data, then rerun rolling-origin backtests before considering operations. Regional visit-mix PSI remains unavailable from the consolidated-only data; acquire authorized monthly US/UK data before evaluating that criterion, otherwise mark it not applicable with stakeholder approval. Treat even aggregate financial data as sensitive; establish access, audit, retention and jurisdiction controls before operational use and assess applicable HIPAA and UK GDPR requirements rather than assuming aggregation alone removes obligations.
+The official reference run produced MSE 7,792,816,532 USD², RMSE $88,277 (2.62% of mean monthly test revenue), MAE $70,936, WAPE 2.11%, revenue PSI 1.619, normalized Gini 0.934, and R² 0.9384. Baseline WAPE was 6.14%. These results describe one historical holdout, not a guarantee of future performance. An acceptable error threshold is **Not specified**, the data end in 2025, and Finance should review data currency, drift, suitability and controls before any dashboard or decision use. Treat even aggregate financial data as sensitive; establish access, audit, retention and jurisdiction controls before operational use and assess applicable HIPAA and UK GDPR requirements rather than assuming aggregation alone removes obligations.
+
+## Revenue model evaluation
+
+Run the evaluation from the repository root after the official CSV is in place:
+
+```bash
+uv run --locked python -m scripts.evaluate_sales_forecast
+uv run --locked python -m pytest -q tests/pipelines/test_sales_forecast_evaluation.py
+```
+
+The evaluator writes `evaluation_report.md`, `evaluation_metrics.json`, and `learning_curve.png` to `data/eval/`; `--input` and `--output` override these paths. Five expanding folds cover the 2016-2023 training period only. Each validation window is recursively forecast from its own training window, and the 2024-2025 holdout remains untouched. The report compares training and validation MAE and RMSE, summarizes fold variability and signed bias, and records a provisional diagnostic and corresponding next action. Different validation periods mean the learning curve mixes training-size and time-period effects. Its 3% diagnostic screen is a heuristic, not a Finance-approved threshold; the briefing does not specify which direction of forecast error is more costly.
 
 ## Revenue model evaluation
 

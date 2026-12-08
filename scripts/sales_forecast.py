@@ -6,7 +6,6 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 
 EXPECTED_COLUMNS = [
