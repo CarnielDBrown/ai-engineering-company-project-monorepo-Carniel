@@ -1,0 +1,11 @@
+{
+  "run_id": "ticket-routing-eval",
+  "route": "ticket",
+  "answer": "Ticket 482 is currently open, category referral_issue, branch austin_north.",
+  "trace": [
+    {"node": "receive", "produced": "valid question"},
+    {"node": "route_intent", "produced": "routed to ticket"},
+    {"node": "lookup_ticket", "produced": "ticket found"},
+    {"node": "synthesize_answer", "produced": "synthesized final answer"}
+  ]
+}

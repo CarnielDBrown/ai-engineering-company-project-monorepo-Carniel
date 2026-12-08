@@ -1,0 +1,11 @@
+{
+  "run_id": "rag-routing-eval",
+  "route": "rag",
+  "answer": "No charge more than 24 hours in advance.",
+  "trace": [
+    {"node": "receive", "produced": "valid question"},
+    {"node": "route_intent", "produced": "routed to rag"},
+    {"node": "retrieve", "produced": "retrieved grounded chunk(s)"},
+    {"node": "generate", "produced": "generated grounded answer"}
+  ]
+}

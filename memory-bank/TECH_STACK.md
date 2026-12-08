@@ -39,3 +39,4 @@ Example:
 - 2026-12-05 | mcps/company-tools and services/api | MCP Python SDK, MCP Auth, and langchain-mcp-adapters | introduced | Streamable HTTP company-tools MCP server uses OIDC bearer validation and least-privilege scopes; LangGraph consumes read-only incident status through the MCP client.
 - 2026-12-07 | mcps/company-tools | HTTPX | introduced | MCP tools call HealthCore API endpoints with bounded timeouts and a separate backend bearer credential.
 - 2026-12-08 | data/pipelines/rag.py | Configurable Qdrant cosine-score threshold | introduced | RAG_MIN_SCORE makes the retrieval floor explicit and tunable for the standard RAG pipeline and API.
+- 2026-12-08 | services/api/agent_tools.py | Pydantic typed operational tools and SQLModel repository access | introduced | Read-only ticket and inventory lookups expose restricted fields, return typed timeout/service fallbacks, and can be combined with grounded RAG context.
