@@ -6,7 +6,6 @@ from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
 import pandas as pd
 import numpy as np
-import matplotlib.pyplot as plt
 import argparse
 import json
 from pathlib import Path
@@ -14,6 +13,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
 
 EXPECTED_COLUMNS = [
@@ -22,6 +22,7 @@ EXPECTED_COLUMNS = [
 EXPECTED_MONTHS = pd.date_range("2016-01-01", "2025-12-01", freq="MS")
 FEATURES = ["lag_1", "lag_12", "rolling_mean_3",
             "rolling_std_3", "month_sin", "month_cos"]
+PROVISIONAL_RMSE_PERCENT_LIMIT = 3.0
 
 
 def load_sales(path):
@@ -154,15 +155,30 @@ def run(input_path, output_dir, future_months=24):
     upper = predicted * (1 + width)
     seasonal_factors = decomposition.seasonal.groupby(
         decomposition.seasonal.index.month).mean()
+    rmse_percent = float(
+        100 * np.sqrt(mean_squared_error(actual, predicted)) / actual.mean())
+    model_wape = float(100 * np.abs(actual - predicted).sum() / actual.sum())
+    baseline_wape = float(
+        100 * np.abs(actual - seasonal_baseline).sum() / actual.sum())
+    provisional_gate_passed = (
+        rmse_percent <= PROVISIONAL_RMSE_PERCENT_LIMIT
+        and model_wape < baseline_wape
+    )
     metrics = {
         "train_months": len(train), "test_months": len(test),
         "mse_usd_squared": float(mean_squared_error(actual, predicted)),
         "rmse_usd": float(np.sqrt(mean_squared_error(actual, predicted))),
-        "rmse_percent_of_mean_revenue": float(100 * np.sqrt(mean_squared_error(actual, predicted)) / actual.mean()),
+        "rmse_percent_of_mean_revenue": rmse_percent,
         "mae_usd": float(mean_absolute_error(actual, predicted)),
-        "wape_percent": float(100 * np.abs(actual - predicted).sum() / actual.sum()),
+        "wape_percent": model_wape,
         "seasonal_naive_mae_usd": float(mean_absolute_error(actual, seasonal_baseline)),
-        "seasonal_naive_wape_percent": float(100 * np.abs(actual - seasonal_baseline).sum() / actual.sum()),
+        "seasonal_naive_wape_percent": baseline_wape,
+        "provisional_feasibility_gate": {
+            "normalized_rmse_limit_percent": PROVISIONAL_RMSE_PERCENT_LIMIT,
+            "requires_wape_below_seasonal_naive": True,
+            "passed_historical_holdout": provisional_gate_passed,
+            "status": "provisional; Finance approval required",
+        },
         "revenue_psi_train_vs_test": population_stability(series, actual),
         "normalized_revenue_gini": normalized_gini(actual, predicted),
         "r2_score": float(r2_score(actual, predicted)),
