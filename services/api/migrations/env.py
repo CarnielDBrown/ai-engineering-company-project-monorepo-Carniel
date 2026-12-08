@@ -35,18 +35,60 @@ target_metadata = SQLModel.metadata
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
+# Alembic reads the ini file relative to the service package when invoked from
+# the monorepo root; keep commands deterministic without embedding a URL there.
+if not config.get_main_option("script_location"):
+    config.set_main_option("script_location", f"{service_root}/migrations")
+
 
 def _database_url() -> URL:
-    """Load and validate an explicit PostgreSQL URL without logging credentials."""
-    url = os.getenv("DATABASE_URL", "").strip()
-    if not url:
+    """Load an explicit PostgreSQL target without changing either configured URL.
+
+    ``ALEMBIC_TARGET=migration-test`` is an opt-in, isolated target. It reads
+    ``MIGRATION_TEST_DATABASE_URL`` and refuses to proceed if it is absent or
+    identifies the same Supabase project as ``DATABASE_URL``. All other runs
+    retain the existing ``DATABASE_URL`` behavior.
+    """
+    target = os.getenv("ALEMBIC_TARGET", "production").strip().lower()
+    if target == "migration-test":
+        variable = "MIGRATION_TEST_DATABASE_URL"
+    elif target == "production":
+        variable = "DATABASE_URL"
+    else:
         raise RuntimeError(
-            "DATABASE_URL must be set explicitly to run Alembic migrations")
+            "ALEMBIC_TARGET must be 'production' or 'migration-test'")
+
+    url = os.getenv(variable, "").strip()
+    if not url:
+        raise RuntimeError(f"{variable} must be set explicitly to run Alembic")
 
     parsed = make_url(url)
     if parsed.get_backend_name() != "postgresql":
         raise RuntimeError(
             "Alembic migrations are supported only for PostgreSQL")
+
+    if target == "migration-test":
+        production_url = os.getenv("DATABASE_URL", "").strip()
+        if production_url:
+            production = make_url(production_url)
+            # Supabase's pooler uses a shared hostname, so compare the project
+            # reference embedded in the pooler username as well as endpoint.
+            test_project = (parsed.username or "").split(".")[-1]
+            production_project = (production.username or "").split(".")[-1]
+            same_endpoint = (
+                parsed.host == production.host
+                and parsed.port == production.port
+                and parsed.database == production.database
+                and parsed.username == production.username
+            )
+            if same_endpoint or (
+                test_project and production_project
+                and test_project == production_project
+            ):
+                raise RuntimeError(
+                    "Migration-test URL must identify a different database "
+                    "project from DATABASE_URL")
+
     if parsed.drivername == "postgresql":
         parsed = parsed.set(drivername="postgresql+psycopg2")
     return parsed

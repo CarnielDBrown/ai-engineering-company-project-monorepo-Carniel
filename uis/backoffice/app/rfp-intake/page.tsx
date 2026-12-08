@@ -3,18 +3,22 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Sidebar } from "@/components/sidebar";
-import { ApiRequestError } from "@/lib/auth";
+import { ApiRequestError, authFetch, readApiResponse } from "@/lib/auth";
 import {
   getRfpTickets,
   generateRfpResponse,
+  getRfpFinalDocument,
   retryRfpTicket,
   RfpTicket,
+  RfpFinalDocument,
+  submitRfpApproval,
   uploadRfpPdf,
 } from "@/lib/rfp-intake";
 import "../operations.css";
 import "./rfp-intake.css";
 
 const POLL_INTERVAL_MS = 4000;
+type CurrentUser = { profile: { name: string | null } | null };
 
 function safeError(cause: unknown): string {
   return cause instanceof ApiRequestError
@@ -28,8 +32,17 @@ function statusLabel(ticket: RfpTicket): string {
   if (ticket.status === "drafting") return "Drafting proposal";
   if (ticket.status === "under_evaluation") return "Evaluating proposal";
   if (ticket.status === "needs_human_review") return "Needs human review";
+  if (ticket.status === "waiting_for_approval") return "Awaiting department approvals";
+  if (ticket.status === "done") return "Approved · complete";
   return ticket.status === "analyzing" ? "Analyzing" : "Discarded";
 }
+
+const DEPARTMENT_APPROVERS: Record<string, string> = {
+  revenue: "Tom Callahan",
+  clinical: "Dr. Marcus Reid",
+  compliance: "Claire Whitfield",
+};
+const APPROVAL_DELEGATES = new Set(["Carniel Brown"]);
 
 function reasonMessage(ticket: RfpTicket): string | null {
   if (ticket.reason_code === "phi_detected") {
@@ -59,8 +72,20 @@ export default function RfpIntakePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [approvalFeedback, setApprovalFeedback] = useState<Record<string, string>>({});
+  const [revisionText, setRevisionText] = useState<Record<string, string>>({});
+  const [approvalMessages, setApprovalMessages] = useState<Record<string, string>>({});
+  const [finalDocument, setFinalDocument] = useState<RfpFinalDocument | null>(null);
+  const [currentUserName, setCurrentUserName] = useState("");
   const [refreshSequence, setRefreshSequence] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    void authFetch("/auth/me")
+      .then((response) => readApiResponse<CurrentUser>(response, "Unable to load your profile."))
+      .then((user) => setCurrentUserName(user.profile?.name ?? ""))
+      .catch(() => setCurrentUserName(""));
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -77,7 +102,7 @@ export default function RfpIntakePage() {
             : current || nextTickets[0]?.ticket_id || "",
         );
         setError("");
-        if (nextTickets.some((ticket) => ["analyzing", "drafting", "under_evaluation"].includes(ticket.status))) {
+        if (nextTickets.some((ticket) => ["analyzing", "drafting", "under_evaluation", "waiting_for_approval"].includes(ticket.status))) {
           timer = window.setTimeout(() => void refreshTickets(), POLL_INTERVAL_MS);
         }
       } catch (cause) {
@@ -95,6 +120,17 @@ export default function RfpIntakePage() {
   }, [refreshSequence]);
 
   const selectedTicket = tickets.find((ticket) => ticket.ticket_id === selectedTicketId) ?? null;
+  const selectedTicketStatus = selectedTicket?.status;
+  const selectedTicketKey = selectedTicket?.ticket_id;
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedTicketKey || selectedTicketStatus !== "done") return () => { active = false; };
+    void getRfpFinalDocument(selectedTicketKey)
+      .then((document) => { if (active) setFinalDocument(document); })
+      .catch((cause) => { if (active) setError(safeError(cause)); });
+    return () => { active = false; };
+  }, [selectedTicketKey, selectedTicketStatus]);
 
   async function submitUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -154,6 +190,57 @@ export default function RfpIntakePage() {
       setRefreshSequence((current) => current + 1);
     } catch (cause) {
       setError(safeError(cause));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function decideApproval(
+    departmentId: "revenue" | "clinical" | "compliance",
+    decision: "approve" | "reject" | "request_changes",
+  ) {
+    if (!selectedTicket) return;
+    const feedback = approvalFeedback[departmentId]?.trim() ?? "";
+    if (decision === "request_changes" && !feedback) {
+      setApprovalMessages((current) => ({
+        ...current,
+        [departmentId]: "Provide concise feedback for requested changes.",
+      }));
+      return;
+    }
+    if (decision === "reject" && !feedback) {
+      setApprovalMessages((current) => ({
+        ...current,
+        [departmentId]: "Provide a reason for rejection.",
+      }));
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    setApprovalMessages((current) => ({ ...current, [departmentId]: "Submitting decision…" }));
+    try {
+      const department = selectedTicket.departments.find((item) => item.department_id === departmentId);
+      const revisedContent = revisionText[departmentId] ?? department?.draft_content ?? "";
+      const departmentNeedsReview = Boolean(
+        selectedTicket.departments.find((item) => item.department_id === departmentId)?.needs_human_review,
+      );
+      await submitRfpApproval(
+        selectedTicket.ticket_id,
+        departmentId,
+        decision,
+        feedback,
+        decision === "approve" && (departmentNeedsReview || ["reject", "request_changes"].includes(
+          selectedTicket.departments.find((item) => item.department_id === departmentId)?.approval_status ?? "",
+        )) ? revisedContent : undefined,
+      );
+      setSuccess(`${departmentId} decision recorded.`);
+      setApprovalMessages((current) => ({ ...current, [departmentId]: `${departmentId} decision recorded.` }));
+      setRefreshSequence((current) => current + 1);
+    } catch (cause) {
+      const message = safeError(cause);
+      setError(message);
+      setApprovalMessages((current) => ({ ...current, [departmentId]: message }));
     } finally {
       setSaving(false);
     }
@@ -275,11 +362,32 @@ export default function RfpIntakePage() {
                           {department.open_questions.length > 0 && <div className="rfp-open-questions"><strong>Open questions</strong><ul>{department.open_questions.map((question, index) => <li key={`${department.department_id}-question-${index}`}>{question}</li>)}</ul></div>}
                           {department.draft_content && <section aria-label={`${department.department_id} proposal draft`}><h4>Proposal draft{department.needs_human_review ? " · Human review required" : ""}</h4><p>{department.draft_content}</p></section>}
                           {department.evaluation_results && <section aria-label={`${department.department_id} evaluation`}><strong>{department.evaluation_results.overall_pass ? "Evaluation passed" : "Evaluation needs changes"}</strong><p>{department.evaluation_results.feedback_for_generator}</p><small>Readability {department.evaluation_results.readability.pass ? "passed" : "failed"} · Relevance {department.evaluation_results.relevance.pass ? "passed" : "failed"} · Compliance {department.evaluation_results.compliance.pass ? "passed" : "failed"}</small></section>}
+                          {["waiting_for_approval", "needs_human_review"].includes(selectedTicket.status) && <section aria-label={`${department.department_id} approval`}>
+                            <strong>Approval: {department.approval_status.replaceAll("_", " ")}</strong>
+                            <small>Assigned approver: {department.owner_name} · Authorized delegate: Carniel Brown · checkpoint {department.checkpoint_status ?? "unavailable"} · revision {department.evaluation_results?.iteration ?? 0}</small>
+                            {department.approval_feedback && <p>Feedback: {department.approval_feedback}</p>}
+                            {approvalMessages[department.department_id] && <p className="rfp-message rfp-neutral" role="status">{approvalMessages[department.department_id]}</p>}
+                            {department.owner_name === DEPARTMENT_APPROVERS[department.department_id] &&
+                              (currentUserName === department.owner_name || APPROVAL_DELEGATES.has(currentUserName)) &&
+                              department.approval_status !== "approve" ? <>
+                              <label>Feedback or decision reason<textarea value={approvalFeedback[department.department_id] ?? ""} onChange={(event) => setApprovalFeedback((current) => ({ ...current, [department.department_id]: event.target.value }))} maxLength={2000} /></label>
+                              {(department.needs_human_review || ["reject", "request_changes"].includes(department.approval_status)) && <label>Revised department draft<textarea value={revisionText[department.department_id] ?? department.draft_content ?? ""} onChange={(event) => setRevisionText((current) => ({ ...current, [department.department_id]: event.target.value }))} maxLength={50000} /></label>}
+                              <div className="rfp-approval-actions">
+                                <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void decideApproval(department.department_id, "approve")}>{department.needs_human_review || ["reject", "request_changes"].includes(department.approval_status) ? "Submit revision & approve" : "Approve"}</button>
+                                <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void decideApproval(department.department_id, "request_changes")}>Request changes</button>
+                                <button className="rfp-refresh" type="button" disabled={saving} onClick={() => void decideApproval(department.department_id, "reject")}>Reject</button>
+                              </div>
+                            </> : department.approval_status !== "approve" && <p className="rfp-approval-owner-note" role="note">Decision options are available to the assigned department owner, {department.owner_name}. Carniel Brown is also an authorized delegate.</p>}
+                          </section>}
                         </article>
                       ))}
                     </div>
                   </section>
                 )}
+                {selectedTicket.status === "done" && <section className="panel rfp-summary-panel" aria-label="Approved final proposal">
+                  <div className="panel-heading"><div><p className="eyebrow">All approvals complete</p><h2>Final proposal · {finalDocument?.currency ?? selectedTicket.metadata?.currency ?? ""}</h2></div></div>
+                  {finalDocument?.ticket_id === selectedTicket.ticket_id ? finalDocument.sections.map((section) => <article key={section.department_id}><h3>{section.department_id}</h3><p>{section.content}</p></article>) : <p role="status">Loading the approved artifact…</p>}
+                </section>}
               </>
             )}
           </div>

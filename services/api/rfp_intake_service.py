@@ -300,10 +300,39 @@ def process_rfp_response_generation(ticket_id: str, *, engine=None) -> dict[str,
                 }
                 section.needs_human_review = True
                 session.add(section)
+                from models import RfpDepartmentCheckpoint
+                checkpoint = session.exec(
+                    select(RfpDepartmentCheckpoint).where(
+                        RfpDepartmentCheckpoint.ticket_id == parsed_ticket_id,
+                        RfpDepartmentCheckpoint.department_id == section.department_id,
+                    )
+                ).first()
+                if checkpoint is None:
+                    checkpoint = RfpDepartmentCheckpoint(
+                        ticket_id=parsed_ticket_id,
+                        department_id=section.department_id,
+                        thread_id=f"rfp-{parsed_ticket_id}:{section.department_id}",
+                        checkpoint_status="interrupted",
+                        iteration=1,
+                    )
+                else:
+                    checkpoint.checkpoint_status = "interrupted"
+                    checkpoint.iteration += 1
+                    checkpoint.updated_at = datetime.now(timezone.utc)
+                session.add(checkpoint)
             ticket.status = "needs_human_review"
             ticket.updated_at = datetime.now(timezone.utc)
             session.add(ticket)
             session.commit()
+            # Keep the owner-review affordance available even when generation
+            # failed. The graph checkpoints contain identifiers only.
+            from rfp_approval_graph import ensure_department_interrupted
+            for checkpoint in session.exec(
+                select(RfpDepartmentCheckpoint).where(
+                    RfpDepartmentCheckpoint.ticket_id == parsed_ticket_id)
+            ).all():
+                ensure_department_interrupted(
+                    checkpoint.thread_id, checkpoint.department_id)
         return {"ticket_id": str(parsed_ticket_id), "status": "needs_human_review"}
 
     with Session(active_engine) as session:
@@ -312,7 +341,8 @@ def process_rfp_response_generation(ticket_id: str, *, engine=None) -> dict[str,
             return {"ticket_id": str(parsed_ticket_id), "status": "not_found"}
         if ticket.status not in {"drafting", "under_evaluation"}:
             return {"ticket_id": str(parsed_ticket_id), "status": ticket.status}
-        by_department = {item["department_id"]: item for item in result["departments"]}
+        by_department = {item["department_id"]
+            : item for item in result["departments"]}
         rows = session.exec(
             select(RfpDepartmentSection).where(
                 RfpDepartmentSection.ticket_id == parsed_ticket_id)
@@ -338,8 +368,61 @@ def process_rfp_response_generation(ticket_id: str, *, engine=None) -> dict[str,
                 section.draft_content = generated["draft_content"]
                 section.evaluation_results = generated["evaluation_results"]
                 section.needs_human_review = generated["needs_human_review"]
+            section.approval_status = "pending"
+            section.approver = None
+            section.approved_at = None
+            section.approval_feedback = None
             session.add(section)
-        ticket.status = result["status"]
+            from models import RfpDepartmentCheckpoint, RfpWorkflowTrace
+            checkpoint = session.exec(
+                select(RfpDepartmentCheckpoint).where(
+                    RfpDepartmentCheckpoint.ticket_id == parsed_ticket_id,
+                    RfpDepartmentCheckpoint.department_id == section.department_id,
+                )
+            ).first()
+            if checkpoint is None:
+                checkpoint = RfpDepartmentCheckpoint(
+                    ticket_id=parsed_ticket_id,
+                    department_id=section.department_id,
+                    thread_id=f"rfp-{parsed_ticket_id}:{section.department_id}",
+                    checkpoint_status="interrupted",
+                    iteration=1,
+                )
+            else:
+                checkpoint.checkpoint_status = "interrupted"
+                checkpoint.iteration += 1
+                checkpoint.updated_at = datetime.now(timezone.utc)
+            session.add(checkpoint)
+            session.add(RfpWorkflowTrace(
+                ticket_id=parsed_ticket_id,
+                department_id=section.department_id,
+                agent=f"generator_{section.department_id}",
+                input_summary={"source": "screened_part1_handoff"},
+                output_summary={
+                    "draft_present": bool(section.draft_content),
+                    "evaluation_passed": bool(
+                        (section.evaluation_results or {}).get("overall_pass")),
+                    "approval_status": "pending",
+                },
+            ))
+        # Persist one independently namespaced LangGraph interrupt per department.
+        # The graph state intentionally excludes RFP text and remains on the
+        # shared API/worker data mount so either process can resume it.
+        from rfp_approval_graph import ensure_department_interrupted
+        for section in rows:
+            checkpoint = session.exec(
+                select(RfpDepartmentCheckpoint).where(
+                    RfpDepartmentCheckpoint.ticket_id == parsed_ticket_id,
+                    RfpDepartmentCheckpoint.department_id == section.department_id,
+                )
+            ).first()
+            if checkpoint is None:
+                raise RuntimeError(
+                    "Department approval checkpoint was not created.")
+            ensure_department_interrupted(
+                checkpoint.thread_id, section.department_id)
+        # Evaluation failure requires scrutiny but cannot skip the approval gate.
+        ticket.status = "waiting_for_approval"
         part2_handoff = dict(ticket.handoff_payload or {})
         part2_handoff["response_generation"] = result
         ticket.handoff_payload = part2_handoff
