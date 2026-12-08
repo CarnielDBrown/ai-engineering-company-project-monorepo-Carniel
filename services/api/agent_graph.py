@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import re
+import sys
+from pathlib import Path
 from threading import RLock
 from typing import Any, Literal, TypedDict
 from uuid import uuid4
-import re
-
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
-
 from data.pipelines.rag import generate_answer, retrieve
-import sys
-from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MCP_DIR = REPO_ROOT / "mcps" / "healthcore-company-tools"
+MCP_DIR = Path(__file__).resolve().parents[2] / "mcps" / "healthcore-company-tools"
 if str(MCP_DIR) not in sys.path:
     sys.path.insert(0, str(MCP_DIR))
 
@@ -26,8 +24,7 @@ from mcp_client import call_mcp_tool
 class AgentState(TypedDict, total=False):
     question: str
     context: list[dict[str, Any]]
-    route: Literal["rag", "ticket", "inventory",
-                   "both_ticket", "both_inventory"]
+    route: Literal["rag", "ticket", "inventory", "both_ticket", "both_inventory", "incident_status"]
     tool_result: dict[str, Any]
     answer: str
     error: str
@@ -58,6 +55,8 @@ class TraceStore:
 
 TRACE_STORE = TraceStore()
 CHECKPOINTER = MemorySaver()
+INCIDENT_ID_PATTERN = re.compile(
+    r"\b(?:incident|ticket)\s*(?:id\s*)?(?:#\s*)?(\d+)\b", re.IGNORECASE)
 
 
 def _record(trace: list[dict[str, Any]], node: str, produced: str) -> list[dict[str, Any]]:
@@ -71,51 +70,147 @@ def receive_node(state: AgentState) -> AgentState:
     return {"question": question, "context": [], "answer": "", "error": "", "trace": trace}
 
 
-def route_receive(state: AgentState) -> Literal["route", "error"]:
-    return "error" if not state["question"] else "route"
+def route_receive(state: AgentState) -> Literal["route_intent", "error"]:
+    if not state["question"]:
+        return "error"
+    return "route_intent"
 
 
 def route_intent_node(state: AgentState) -> AgentState:
     question = state["question"].lower()
-    ticket_match = re.search(
-        r"(?:ticket|incident)[^0-9]{0,20}(\d{1,10})", question)
-    inventory_match = any(word in question for word in (
-        "stock", "inventory", "product", "sku", "supply"))
+    incident_match = INCIDENT_ID_PATTERN.search(question)
+    inventory_match = any(word in question for word in ("stock", "inventory", "product", "sku", "supply"))
     policy_match = any(word in question for word in (
         "policy", "procedure", "fee", "cancellation", "insurance", "referral",
-        "patient", "medicare", "medicaid", "new appointment", "bring",
-    ))
+        "patient", "medicare", "medicaid", "appointment", "bring"))
 
-    if ticket_match:
+    if incident_match and "incident" in question and any(word in question for word in ("status", "state", "progress")):
+        route = "incident_status"
+        tool_result = {"incident_id": int(incident_match.group(1))}
+    elif incident_match:
         route = "both_ticket" if policy_match else "ticket"
-        tool_result = {"ticket_id": int(ticket_match.group(1))}
+        tool_result = {"ticket_id": int(incident_match.group(1))}
     elif inventory_match:
         route = "both_inventory" if policy_match else "inventory"
-        query_match = re.search(
-            r"(?:stock|inventory|supply)\s+(?:of|for)?\s*([a-z][a-z0-9 _-]{2,40})", question)
-        tool_result = {"product_query": query_match.group(
-            1).strip() if query_match else None}
+        match = re.search(r"(?:stock|inventory|supply|product)\s+(?:of|for)?\s*([a-z][a-z0-9 _-]{2,40})", question)
+        tool_result = {"product_query": match.group(1).strip() if match else None}
     else:
         route = "rag"
         tool_result = {}
 
+    return {**state, "route": route, "tool_result": tool_result,
+            "trace": _record(state.get("trace", []), "route_intent", f"routed to {route}")}
+
+
+def route_intent(state: AgentState) -> Literal["retrieve", "ticket", "inventory", "incident_status"]:
+    route = state["route"]
+    if route == "incident_status":
+        return "incident_status"
+    if route in ("rag", "both_ticket", "both_inventory"):
+        return "retrieve"
+    return "ticket" if route == "ticket" else "inventory"
+
+
+def lookup_incident_status(incident_id: int) -> str:
+    result = call_mcp_tool("incident_lookup", {"incident_id": incident_id})
+    if isinstance(result, str):
+        try:
+            result = json.loads(result)
+        except (TypeError, ValueError):
+            raise RuntimeError("MCP incident status lookup failed") from None
+    if not isinstance(result, dict) or result.get("error") or result.get("error_code") or not result.get("status"):
+        raise RuntimeError("MCP incident status lookup failed")
+    return f"Incident {incident_id} is currently {result['status']}."
+
+
+def incident_lookup_node(state: AgentState) -> AgentState:
+    match = INCIDENT_ID_PATTERN.search(state["question"])
+    if match is None:
+        return {
+            **state,
+            "answer": "Please include an incident ID so I can check its current status.",
+            "trace": _record(state.get("trace", []), "mcp_incident", "missing incident ID"),
+        }
+    incident_id = int(match.group(1))
+    try:
+        answer = lookup_incident_status(incident_id)
+        produced = "incident status retrieved via MCP"
+    except Exception:
+        answer = "I could not retrieve that incident status right now. Please try again later."
+        produced = "MCP lookup unavailable; returned a safe fallback"
     return {
         **state,
-        "route": route,
-        "tool_result": tool_result,
-        "trace": _record(state.get("trace", []), "route_intent", f"routed to {route}"),
+        "answer": answer,
+        "trace": _record(state.get("trace", []), "mcp_incident", produced),
     }
 
 
-def route_intent(state: AgentState) -> Literal["retrieve", "ticket", "inventory", "error"]:
-    if not state["question"]:
-        return "error"
-    route = state["route"]
-    if route in ("rag", "both_ticket", "both_inventory"):
-        return "retrieve"
-    if route == "ticket":
-        return "ticket"
-    return "inventory"
+def _tool_result(payload: Any, identifier_key: str, identifier: int | None = None) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return {"found": False, "error": "service_error"}
+    result = dict(payload)
+    result.setdefault(identifier_key, identifier)
+    result["found"] = not bool(result.get("error") or result.get("error_code"))
+    return result
+
+
+def lookup_ticket_node(state: AgentState) -> AgentState:
+    ticket_id = int(state["tool_result"]["ticket_id"])
+    try:
+        result = _tool_result(call_mcp_tool("incident_lookup", {"incident_id": ticket_id}), "ticket_id", ticket_id)
+    except Exception:
+        result = {"found": False, "ticket_id": ticket_id, "error": "service_error"}
+    produced = "ticket found" if result["found"] else "ticket lookup unavailable or not found"
+    return {**state, "tool_result": result,
+            "trace": _record(state.get("trace", []), "lookup_ticket", produced)}
+
+
+def lookup_inventory_node(state: AgentState) -> AgentState:
+    requested = state["tool_result"]
+    try:
+        payload = call_mcp_tool("inventory_lookup", {
+            "product_id": requested.get("product_id"),
+            "product_query": requested.get("product_query"),
+        })
+        result = _tool_result(payload, "product_id", requested.get("product_id"))
+    except Exception:
+        result = {"found": False, "error": "service_error"}
+    produced = "inventory found" if result["found"] else "inventory lookup unavailable or not found"
+    return {**state, "tool_result": result,
+            "trace": _record(state.get("trace", []), "lookup_inventory", produced)}
+
+
+def route_tool(state: AgentState) -> Literal["synthesize", "tool_failure"]:
+    return "synthesize" if state["tool_result"].get("found") else "tool_failure"
+
+
+def tool_failure_node(state: AgentState) -> AgentState:
+    if state["route"] in ("ticket", "both_ticket"):
+        answer = "I couldn't confirm that ticket's status right now because the incident service did not return a usable record."
+    else:
+        answer = "I couldn't confirm that inventory item's stock right now because the inventory service did not return a usable record."
+    return {**state, "answer": answer,
+            "trace": _record(state.get("trace", []), "tool_failure", "honest fallback answer")}
+
+
+def synthesize_node(state: AgentState) -> AgentState:
+    result = state["tool_result"]
+    if state["route"] == "ticket":
+        answer = (f"Ticket {result.get('ticket_id')} is currently {result.get('status', 'unknown')}, "
+                  f"category {result.get('category', 'unknown')}, branch {result.get('branch', 'unknown')}.")
+    elif state["route"] == "inventory":
+        answer = (f"{result.get('name', 'The requested product')} ({result.get('sku', 'unknown SKU')}) has "
+                  f"{result.get('current_stock', 'unknown')} units of stock.")
+    else:
+        safe_fields = ("ticket_id", "product_id", "status", "category", "branch", "name", "sku", "current_stock")
+        safe_result = {key: result[key] for key in safe_fields if result.get(key) is not None}
+        context = [*state["context"], {
+            "source_document": "live-tool", "section": "Operational result",
+            "text": f"Live tool result: {safe_result}",
+        }]
+        answer = generate_answer(state["question"], context)
+    return {**state, "answer": answer,
+            "trace": _record(state.get("trace", []), "synthesize_answer", "synthesized final answer")}
 
 
 def retrieve_node(state: AgentState) -> AgentState:
@@ -129,90 +224,9 @@ def retrieve_node(state: AgentState) -> AgentState:
 
 
 def route_retrieval(state: AgentState) -> Literal["generate", "ticket", "inventory", "no_context"]:
-    route = state["route"]
-    if route in ("both_ticket", "both_inventory"):
-        return "ticket" if route == "both_ticket" else "inventory"
-    if not state.get("context"):
-        return "no_context"
-    return "generate"
-
-
-def lookup_ticket_node(state: AgentState) -> AgentState:
-    ticket_id = int(state["tool_result"]["ticket_id"])
-    result_payload = call_mcp_tool("incident_lookup", {"incident_id": ticket_id})
-    tool_result = result_payload if isinstance(result_payload, dict) else {"found": False, "error": "service_error"}
-    tool_result.setdefault("ticket_id", ticket_id)
-    tool_result.setdefault("found", "error" not in tool_result)
-    produced = "ticket found" if tool_result.get("found") else f"ticket lookup fallback: {tool_result.get('error') or 'not found'}"
-    return {
-        **state,
-        "tool_result": tool_result,
-        "trace": _record(state.get("trace", []), "lookup_ticket", produced),
-    }
-
-
-def lookup_inventory_node(state: AgentState) -> AgentState:
-    requested = state["tool_result"]
-    result_payload = call_mcp_tool("inventory_lookup", {
-        "product_id": requested.get("product_id"),
-        "product_query": requested.get("product_query"),
-    })
-    tool_result = result_payload if isinstance(result_payload, dict) else {"found": False, "error": "service_error"}
-    tool_result.setdefault("found", "error" not in tool_result)
-    produced = "inventory found" if tool_result.get("found") else f"inventory lookup fallback: {tool_result.get('error') or 'not found'}"
-    return {
-        **state,
-        "tool_result": tool_result,
-        "trace": _record(state.get("trace", []), "lookup_inventory", produced),
-    }
-
-
-def route_tool(state: AgentState) -> Literal["synthesize", "tool_failure"]:
-    return "synthesize" if state["tool_result"].get("found") else "tool_failure"
-
-
-def tool_failure_node(state: AgentState) -> AgentState:
-    route = state["route"]
-    if route in ("ticket", "both_ticket"):
-        answer = "I couldn't confirm that ticket's status right now because the incident service did not return a usable record."
-    else:
-        answer = "I couldn't confirm that inventory item's stock right now because the inventory service did not return a usable record."
-    return {
-        **state,
-        "answer": answer,
-        "trace": _record(state.get("trace", []), "tool_failure", "honest fallback answer"),
-    }
-
-
-def synthesize_node(state: AgentState) -> AgentState:
-    tool_result = state["tool_result"]
-    if state["route"] == "ticket":
-        answer = (
-            f"Ticket {tool_result['ticket_id']} is currently {tool_result['status']}, "
-            f"category {tool_result['category']}, branch {tool_result['branch']}."
-        )
-    elif state["route"] == "inventory":
-        answer = (
-            f"{tool_result['name']} ({tool_result['sku']}) has "
-            f"{tool_result['current_stock']} units of stock."
-        )
-    else:
-        tool_text = (
-            f"Live tool result: {tool_result}"
-            if tool_result
-            else "No live tool result was available."
-        )
-        context = [*state["context"], {
-            "source_document": "live-tool",
-            "section": "Operational result",
-            "text": tool_text,
-        }]
-        answer = generate_answer(state["question"], context)
-    return {
-        **state,
-        "answer": answer,
-        "trace": _record(state.get("trace", []), "synthesize_answer", "synthesized final answer"),
-    }
+    if state["route"] in ("both_ticket", "both_inventory"):
+        return "ticket" if state["route"] == "both_ticket" else "inventory"
+    return "generate" if state.get("context") else "no_context"
 
 
 def generate_node(state: AgentState) -> AgentState:
@@ -252,32 +266,29 @@ def build_agent_graph():
     graph.add_node("lookup_inventory", lookup_inventory_node)
     graph.add_node("tool_failure", tool_failure_node)
     graph.add_node("synthesize_answer", synthesize_node)
+    graph.add_node("mcp_incident", incident_lookup_node)
     graph.add_node("generate", generate_node)
     graph.add_node("no_context", no_context_node)
     graph.add_node("error", error_node)
 
     graph.add_edge(START, "receive")
-    graph.add_conditional_edges("receive", route_receive, {
-                                "route": "route_intent", "error": "error"})
+    graph.add_conditional_edges("receive", route_receive,
+                                {"route_intent": "route_intent", "error": "error"})
     graph.add_conditional_edges("route_intent", route_intent, {
-        "retrieve": "retrieve",
-        "ticket": "lookup_ticket",
-        "inventory": "lookup_inventory",
-        "error": "error",
+        "retrieve": "retrieve", "ticket": "lookup_ticket", "inventory": "lookup_inventory",
+        "incident_status": "mcp_incident",
     })
     graph.add_conditional_edges("retrieve", route_retrieval, {
-        "generate": "generate",
-        "ticket": "lookup_ticket",
-        "inventory": "lookup_inventory",
-        "no_context": "no_context",
+        "generate": "generate", "ticket": "lookup_ticket", "inventory": "lookup_inventory", "no_context": "no_context",
     })
-    graph.add_conditional_edges("lookup_ticket", route_tool, {
-                                "synthesize": "synthesize_answer", "tool_failure": "tool_failure"})
-    graph.add_conditional_edges("lookup_inventory", route_tool, {
-                                "synthesize": "synthesize_answer", "tool_failure": "tool_failure"})
+    graph.add_conditional_edges("lookup_ticket", route_tool,
+                                {"synthesize": "synthesize_answer", "tool_failure": "tool_failure"})
+    graph.add_conditional_edges("lookup_inventory", route_tool,
+                                {"synthesize": "synthesize_answer", "tool_failure": "tool_failure"})
     graph.add_edge("synthesize_answer", END)
     graph.add_edge("tool_failure", END)
     graph.add_edge("generate", END)
+    graph.add_edge("mcp_incident", END)
     graph.add_edge("no_context", END)
     graph.add_edge("error", END)
 

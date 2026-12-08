@@ -7,7 +7,7 @@ def test_agent_graph_has_no_direct_external_tool_import():
     source = Path("services/api/agent_graph.py").read_text(encoding="utf-8")
 
     assert "agent_tools" not in source
-    assert "lookup_ticket" not in source or "call_mcp_tool" in source
+    assert "agent_tools" not in source
     assert "mcp_client" in source
     assert "call_mcp_tool" in source
 

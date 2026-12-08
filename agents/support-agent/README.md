@@ -17,9 +17,10 @@ The graph uses a minimal `AgentState` containing `question`, `route`, `context`,
 ```text
 START -> receive -> route_intent
                          |-> rag -> retrieve -> generate -> END
-                         |-> ticket -> lookup_ticket -> synthesize/fallback -> END
-                         |-> inventory -> lookup_inventory -> synthesize/fallback -> END
-                         |-> both_ticket/both_inventory -> retrieve -> tool -> synthesize/fallback -> END
+                         |-> ticket -> lookup_ticket (authenticated MCP) -> synthesize/fallback -> END
+                         |-> inventory -> lookup_inventory (authenticated MCP) -> synthesize/fallback -> END
+                         |-> both_ticket/both_inventory -> retrieve -> MCP tool -> synthesize/fallback -> END
+                         |-> incident status -> incident_lookup (authenticated MCP) -> END
                          -> error -> END
 ```
 
@@ -35,11 +36,11 @@ Both routes require the existing bearer-token authentication dependency.
 
 ## External tools
 
-- `lookup_ticket(ticket_id)` reads the real managed-incidents repository and returns only operational fields: ID, status, category, source, branch, critical flag, and timestamps. Incident title, description, corrective action, and audit actor/user fields are excluded.
-- `lookup_inventory(product_id, product_query)` reads real inventory and stock tables and returns product identity, category, country, and derived stock only.
-- Both tools are read-only and run with a 3-second numeric timeout. Missing records, service errors, and timeouts return typed fallback results and route to `tool_failure`, never fabricated status or stock.
+- `incident_lookup(incident_id)` uses the authenticated HealthCore MCP server and returns only operational fields; incident description, corrective action, and actor identifiers are excluded.
+- `inventory_lookup(product_id, product_query)` uses the same authenticated MCP server and returns product identity, category, country, and derived stock only. Inventory writes are explicitly rejected by the server.
+- MCP failures and missing records return generic safe fallback answers and never fabricated status or stock.
 
-The incident and inventory tools use the existing in-process service/repository layer rather than a parallel fake dataset. Authentication is handled at the `/agent/query` and incident/inventory service boundaries; the tool functions themselves perform no writes.
+Set `HEALTHCORE_MCP_URL` (default `http://127.0.0.1:8001/mcp`) and a least-privilege `MCP_ACCESS_TOKEN` for the agent service. MCP authorization scopes are enforced by the server; the agent's HealthCore API bearer token is not forwarded.
 
 ## Safety
 

@@ -8,6 +8,12 @@
   "wape_percent": 2.10702884206033,
   "seasonal_naive_mae_usd": 206632.52416666667,
   "seasonal_naive_wape_percent": 6.137614796782468,
+  "provisional_feasibility_gate": {
+    "normalized_rmse_limit_percent": 3.0,
+    "requires_wape_below_seasonal_naive": true,
+    "passed_historical_holdout": true,
+    "status": "provisional; Finance approval required"
+  },
   "revenue_psi_train_vs_test": 1.618833554394957,
   "normalized_revenue_gini": 0.9338000892981883,
   "r2_score": 0.9384197329461449,
